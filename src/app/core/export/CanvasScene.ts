@@ -472,6 +472,23 @@ export async function captureCanvasScene(
   const compositeContext = composite.getContext("2d")!;
   compositeContext.fillStyle = getComputedStyle(workspace).backgroundColor;
   compositeContext.fillRect(0, 0, composite.width, composite.height);
+  let mapRaster: { left: number; top: number; right: number; bottom: number } | undefined;
+  function flushMapRaster() {
+    if (!mapRaster) return;
+    const x = Math.floor(mapRaster.left - rect.left), y = Math.floor(mapRaster.top - rect.top);
+    const width = Math.ceil(mapRaster.right - rect.left) - x;
+    const height = Math.ceil(mapRaster.bottom - rect.top) - y;
+    const raster = document.createElement("canvas");
+    raster.width = width;
+    raster.height = height;
+    raster.getContext("2d")!.drawImage(composite, x, y, width, height, 0, 0, width, height);
+    const container = el("svg", { x, y, width, height, viewBox: `0 0 ${width} ${height}`, overflow: "hidden" });
+    container.setAttribute("data-hict-map-content", "true");
+    container.append(el("image", { width, height, href: raster.toDataURL("image/png") }));
+    svg.append(container);
+    raster.width = raster.height = 0;
+    mapRaster = undefined;
+  }
   for (const canvas of Array.from(workspace.querySelectorAll("canvas"))) {
     if (!included(canvas)) continue;
     const bounds = canvas.getBoundingClientRect();
@@ -505,6 +522,9 @@ export async function captureCanvasScene(
       }
     }
     if (!visible || opacity === 0 || right <= left || bottom <= top) continue;
+    const stackLayer = canvas.parentElement?.closest<HTMLElement>('[class*="hict-data-layer-"]');
+    if (!stackLayer) flushMapRaster();
+    const blend = stackLayer ? getComputedStyle(stackLayer).mixBlendMode : "normal";
     const container = el("svg", {
       x: left - rect.left,
       y: top - rect.top,
@@ -553,6 +573,8 @@ export async function captureCanvasScene(
     );
     compositeContext.clip();
     compositeContext.globalAlpha = opacity;
+    if (blend === "multiply" || blend === "screen" || blend === "darken" || blend === "lighten")
+      compositeContext.globalCompositeOperation = blend;
     compositeContext.translate(bounds.left - rect.left, bounds.top - rect.top);
     compositeContext.transform(
       placement.a,
@@ -564,6 +586,15 @@ export async function captureCanvasScene(
     );
     compositeContext.drawImage(canvas, 0, 0);
     compositeContext.restore();
+    if (stackLayer) {
+      // A single raster preserves overlap and blend modes in SVG/PDF while
+      // map borders and labels drawn above the tiles remain vector geometry.
+      mapRaster = mapRaster ? {
+        left: Math.min(mapRaster.left, left), top: Math.min(mapRaster.top, top),
+        right: Math.max(mapRaster.right, right), bottom: Math.max(mapRaster.bottom, bottom),
+      } : { left, top, right, bottom };
+      continue;
+    }
     if (scene?.vectorPaint) group.append(scene.root);
     else
       group.append(
@@ -610,5 +641,6 @@ export async function captureCanvasScene(
     container.append(group);
     svg.append(container);
   }
+  flushMapRaster();
   return { svg, canvas: composite };
 }

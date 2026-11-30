@@ -41,6 +41,10 @@ export function compactFigureProvenance(
       tracksVerified: snapshot.tracksVerified,
       renderPipeline: snapshot.renderPipeline,
       visualizationOptions: snapshot.visualizationOptions,
+      layers: Array.isArray(snapshot.layers) ? snapshot.layers.map(({ source: layerSource, ...layer }) => ({
+        ...layer,
+        ...(layerSource == null ? {} : { source: source(layerSource) }),
+      })) : undefined,
       ...(mask?.enabled && typeof mask.distanceBp === "number"
         ? { notes: [`Excluded contacts within ±${mask.distanceBp.toLocaleString("en-US")} bp of the main diagonal.`] }
         : {}),

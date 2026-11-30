@@ -68,6 +68,8 @@ import { VersionedXYZContactMapSource } from "../VersionedXYZSource";
 import { AlignmentDetailLayer } from "./AlignmentDetailLayer";
 import { LinearTrackManager } from "./LinearTrackManager";
 import { useStyleStore } from "@/app/stores/styleStore";
+import { useLayersStore } from "@/app/stores/layersStore";
+import { layerLegendEntry, type LayerLegendEntry } from "@/app/ui/components/sidebar/layerLabels";
 import type { FrozenFigure } from "../export/FrozenFigure";
 
 export interface FigureCaptureOptions {
@@ -78,6 +80,7 @@ export interface FigureCaptureOptions {
   includeRulers?: boolean;
   includeTracks?: boolean;
   includeSecondary?: boolean;
+  includeLayerLegend?: boolean;
   fitSmallWholeMap?: boolean;
   signal?: AbortSignal;
 }
@@ -1281,6 +1284,7 @@ class ContactMapManager {
     includeRulers?: boolean;
     includeTracks?: boolean;
     includeSecondary?: boolean;
+    legendEntries?: readonly LayerLegendEntry[];
     signal?: AbortSignal;
     fitSmallWholeMap?: boolean;
     progress?: (value: number) => void;
@@ -1640,6 +1644,10 @@ class ContactMapManager {
         );
       const cropExtent =
         selection ?? (options?.cropToMap !== false ? dataExtent : undefined);
+      const marginLeft = viewportBounds.left - workspaceBounds.left;
+      const marginTop = viewportBounds.top - workspaceBounds.top;
+      const legend = options?.legendEntries ?? [];
+      const paintLegend = legend.length ? (await import("../export/LayerLegendScene")).paintLayerLegend : undefined;
       if (cropExtent) {
         const size = this.map.getSize()!;
         const bounds = visibleMapBounds(
@@ -1655,10 +1663,6 @@ class ContactMapManager {
           throw new Error(
             "The map is outside the viewport. Fit the map before exporting."
           );
-        const mapRect = this.map.getViewport().getBoundingClientRect(),
-          sceneRect = workspace.getBoundingClientRect();
-        const marginLeft = mapRect.left - sceneRect.left,
-          marginTop = mapRect.top - sceneRect.top;
         let crop = {
           left: marginLeft + bounds.left,
           top: marginTop + bounds.top,
@@ -1673,8 +1677,11 @@ class ContactMapManager {
             height: size[1],
           });
         }
-        return cropSelectionScene(svg, { ...crop, marginLeft, marginTop });
+        const scene = cropSelectionScene(svg, { ...crop, marginLeft, marginTop });
+        paintLegend?.(scene, legend, { left: marginLeft, top: marginTop, width: crop.width, height: crop.height });
+        return scene;
       }
+      paintLegend?.(svg, legend, { left: marginLeft, top: marginTop, width: viewportBounds.width, height: viewportBounds.height });
       return svg;
     } finally {
       if (options?.includeSecondary === false && !this.disposed)
@@ -1754,6 +1761,11 @@ class ContactMapManager {
     const capturedAt = new Date().toISOString();
     const { captureWorkspace } = await import("./WorkspaceState");
     const presentation = captureWorkspace(this);
+    const stack = useLayersStore();
+    const visibleLayers = stack.layers.filter(layer => layer.visible && !layer.error);
+    const includeLegend = !api.sequenceViewReadOnly && (options.includeLayerLegend ?? visibleLayers.length > 1);
+    const legendEntries = includeLegend ? visibleLayers.filter(layer => layer.assembly || options.includeSecondary !== false)
+      .map(layer => layerLegendEntry(layer, stack.visualization[layer.id])) : [];
     const descriptor =
       this.viewAndLayersManager.currentViewState.resolutionDesciptor;
     const metadata = JSON.parse(
@@ -1780,6 +1792,7 @@ class ContactMapManager {
           rulers: options.includeRulers !== false,
           tracks: options.includeTracks !== false,
           secondary: options.includeSecondary !== false,
+          layerLegend: legendEntries.length > 0,
         },
         history: captured
           ? {
@@ -1809,12 +1822,14 @@ class ContactMapManager {
         },
         provenance,
         presentation,
+        ...(legendEntries.length ? { layerLegend: legendEntries } : {}),
       })
     ) as Record<string, unknown>;
     await this.reloadTilesFromBackend();
     options.signal?.throwIfAborted();
     const scene = await this.buildViewportExportSvg({
       ...options,
+      legendEntries,
       fitSmallWholeMap: options.fitSmallWholeMap !== false,
       metadata,
       progress: (value) => progress?.(0.1 + value * 0.65),

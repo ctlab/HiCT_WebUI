@@ -59,6 +59,10 @@
             />
             ModDotPlot or second map
           </label>
+          <label v-if="!sequenceOnly" class="form-check-label">
+            <input v-model="includeLayerLegend" type="checkbox" :disabled="busy" />
+            Include layer legend
+          </label>
         </div>
         <p role="status" class="small text-muted mb-2">{{ previewStatus }}</p>
         <p v-if="refreshNotice" class="alert alert-info" role="status">
@@ -439,6 +443,7 @@ import { useEscDismissableDialog } from "@/app/ui/escapeDialogRegistry";
 import { extractErrorMessage } from "@/app/core/net/api/errorMessage";
 import { notifyFileSave } from "@/app/ui/fileSaveNotice";
 import { useStyleStore } from "@/app/stores/styleStore";
+import { useLayersStore } from "@/app/stores/layersStore";
 
 const props = defineProps<{
   mapManager: ContactMapManager;
@@ -453,6 +458,8 @@ const crop = ref(true),
   rulers = ref(true),
   tracks = ref(true),
   includeSecondary = ref(true);
+const stack = useLayersStore();
+const includeLayerLegend = ref(stack.layers.filter(layer => layer.visible && !layer.error).length > 1);
 const sequenceOnly = computed(
   () => props.mapManager.networkManager.requestManager.sequenceViewReadOnly
 );
@@ -712,7 +719,7 @@ function updateComparison() {
   );
   if (snapshot) void compareSnapshot(snapshot);
 }
-watch([scope, crop, rulers, tracks, expandWholeMap, includeSecondary], () => {
+watch([scope, crop, rulers, tracks, expandWholeMap, includeSecondary, includeLayerLegend], () => {
   if (figure.value) outdated.value = true;
   clearComparison();
 });
@@ -764,6 +771,7 @@ async function capture() {
         includeRulers: rulers.value,
         includeTracks: tracks.value,
         includeSecondary: includeSecondary.value,
+        includeLayerLegend: includeLayerLegend.value,
         fitSmallWholeMap: expandWholeMap.value,
         metadata: props.metadata,
         backgroundColor: useStyleStore().mapBackgroundColor.RGBA,

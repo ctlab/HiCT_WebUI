@@ -1,9 +1,9 @@
 <template>
   <div v-if="stack.legendVisible && visible.length" class="hict-legend" aria-label="Layer legend">
-    <div v-for="layer in visible" :key="layer.id">
-      <span class="tri">{{ layer.half === "UPPER" ? "◥" : layer.half === "LOWER" ? "◣" : "■" }}</span>
-      <span class="sw" :style="{ background: layerSwatch(layer), opacity: layer.opacity }"></span>
-      <span class="legend-name" :title="layer.displayName">{{ layer.displayName }} · {{ layerKind(layer) }}{{ layer.opacity === 1 ? "" : ` · ${Math.round(layer.opacity * 100)}%` }}</span>
+    <div v-for="entry in visible" :key="entry.id">
+      <span class="tri">{{ entry.marker }}</span>
+      <span class="sw" :style="{ background: entry.colors.length === 1 ? entry.colors[0] : `linear-gradient(90deg,${entry.colors.join(',')})`, opacity: entry.opacity }"></span>
+      <span class="legend-name" :title="entry.label">{{ entry.label }}</span>
     </div>
   </div>
 </template>
@@ -11,10 +11,11 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { useLayersStore } from "@/app/stores/layersStore";
-import { layerKind, layerSwatch } from "./layerLabels";
+import { layerLegendEntry } from "./layerLabels";
 
 const stack = useLayersStore();
-const visible = computed(() => stack.layers.filter(layer => layer.visible && !layer.error));
+const visible = computed(() => stack.layers.filter(layer => layer.visible && !layer.error)
+  .map(layer => layerLegendEntry(layer, stack.visualization[layer.id])));
 </script>
 
 <style scoped>
