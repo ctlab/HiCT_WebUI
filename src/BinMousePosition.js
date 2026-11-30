@@ -176,8 +176,8 @@ export default class BinMousePosition extends MousePosition {
     let top = null;
     for (const state of map.getLayerGroup().getLayerStatesArray()) {
       if (
-        !owned.has(state.layer) ||
         !(state.layer instanceof TileLayer) ||
+        (!owned.has(state.layer) && typeof state.layer.get("layerId") !== "string") ||
         state.opacity <= 0 ||
         !inView(state, viewState) ||
         (state.extent && !containsCoordinate(state.extent, coordinate))
