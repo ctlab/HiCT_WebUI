@@ -17,27 +17,25 @@ export function failureDetails(operation: string, error: unknown) {
   };
   const failure = error as Failure | null;
   const cause = failure?.cause as Failure | undefined;
-  const status = failure?.response?.status ?? cause?.response?.status;
+  const responseStatus = failure?.response?.status ?? cause?.response?.status;
+  const status = typeof responseStatus === "number" ? responseStatus : undefined;
   const code = failure?.code ?? cause?.code;
   const stack = cause?.stack ?? failure?.stack;
   const diagnostics = [
     operation,
     description,
-    typeof status === "number" ? `HTTP ${status}` : "",
+    status === undefined ? "" : `HTTP ${status}`,
     typeof code === "string" ? code : "",
     typeof stack === "string" ? stack : "",
   ]
     .filter(Boolean)
     .join("\n");
-  return { message, diagnostics };
+  return { message, diagnostics, status, code };
 }
 
 export function reportFailure(operation: string, error: unknown): void {
-  const { message, diagnostics } = failureDetails(operation, error);
-  const failure = error as { response?: { status?: number }; cause?: { response?: { status?: number } };
-    code?: string } | undefined;
-  const status = failure?.response?.status ?? failure?.cause?.response?.status;
-  const http = status !== undefined || failure?.code === "ERR_NETWORK"
+  const { message, diagnostics, status, code } = failureDetails(operation, error);
+  const http = status !== undefined || code === "ERR_NETWORK"
     ? describeHttpFailure(status, message, operation.toLowerCase())
     : undefined;
   showFailure(http?.title ?? message, http?.description, diagnostics);

@@ -95,7 +95,7 @@ if (failures.length > 0) {
 
 // Execute the real DTO and its real dependencies, not a mirror converter.
 const modules = new Map();
-function loadTypeScript(filename) {
+function loadTypeScript(filename, imports = {}) {
   if (modules.has(filename)) return modules.get(filename).exports;
   const module = { exports: {} };
   modules.set(filename, module);
@@ -109,10 +109,12 @@ function loadTypeScript(filename) {
     fileName: filename,
   }).outputText;
   const nativeRequire = createRequire(filename);
-  const require = (name) =>
-    name.startsWith(".")
+  const require = (name) => {
+    if (Object.hasOwn(imports, name)) return imports[name];
+    return name.startsWith(".")
       ? loadTypeScript(resolve(dirname(filename), name + ".ts"))
       : nativeRequire(name);
+  };
   new Function("exports", "require", "module", compiled)(
     module.exports,
     require,
@@ -153,6 +155,26 @@ const seen = new Set();
 const denied = () => { throw new Error("Storage is unavailable"); };
 assert.equal(claimLauncherUpdateNotice("3.2.0", seen, denied), true);
 assert.equal(claimLauncherUpdateNotice("3.2.0", seen, denied), false);
+
+const notificationCalls = [];
+const toastPolicy = loadTypeScript(resolve(projectRoot, "src/app/ui/notifications/toastPolicy.ts"), {
+  "vue-sonner": { toast: { error: (title, options) => notificationCalls.push({ title, options }) } },
+});
+const diagnostics = [];
+const { reportFailure } = loadTypeScript(resolve(projectRoot, "src/app/ui/reportFailure.ts"), {
+  "./notifications/toastPolicy": toastPolicy,
+  "@/app/core/net/api/errorMessage": loadTypeScript(resolve(projectRoot, "src/app/core/net/api/errorMessage.ts")),
+  "@/app/stores/errorToastStore": { useErrorToastStore: () => ({ requestErrorToastsEnabled: true }) },
+  "@/app/stores/notificationCenterStore": {
+    useNotificationCenterStore: () => ({ add: (...entry) => diagnostics.push(entry) }),
+  },
+});
+const networkCause = Object.assign(new Error("Network Error"), { code: "ERR_NETWORK" });
+reportFailure("Reverse selection", new Error("Can't reach the HiCT server", { cause: networkCause }));
+assert.equal(notificationCalls[0]?.title, "Couldn’t reverse selection");
+assert.match(notificationCalls[0]?.options.description, /^The server didn’t answer\./);
+assert.match(diagnostics[0]?.[2], /ERR_NETWORK/);
+
 const endpointPayload = {
   startColorRGBAString: "rgba(255,255,255,0.0)",
   endColorRGBAString: "rgba(255,0,0,1.0)",
