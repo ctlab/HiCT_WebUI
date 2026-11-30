@@ -44,7 +44,17 @@ const requiredMappings = [
   },
 ];
 
+const sourcePaths = ["list", "attach", "attach_comparison", "detach", "update", "set_assembly"]
+  .map((endpoint) => `/sources/${endpoint}`);
+
 const failures = [];
+
+for (const path of sourcePaths) {
+  if (!requestSource.includes(`"${path}"`) || !requestDtoSource.includes(`case "${path}"`))
+    failures.push(`Missing source DTO route ${path}`);
+}
+if (!requestDtoSource.includes("instanceof SourceRequest") || !requestDtoSource.includes("class SourceRequestDTO"))
+  failures.push("Missing source request DTO");
 
 for (const mapping of requiredMappings) {
   if (!requestSource.includes(`class ${mapping.className}`)) {

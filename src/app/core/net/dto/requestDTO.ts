@@ -64,6 +64,7 @@ import {
   SetAssemblyInfoSourceRequest,
   GetWorkerDiagnosticsRequest,
   GetLauncherUpdateStatusRequest,
+  SourceRequest,
   GetNativeProcessingStatusRequest,
   SetNativeProcessingEnabledRequest,
   GetRenderPipelineRequest,
@@ -360,6 +361,8 @@ abstract class HiCTAPIRequestDTO<
         );
       case entity instanceof GetWorkerDiagnosticsRequest:
         return new GetWorkerDiagnosticsRequestDTO(entity);
+      case entity instanceof SourceRequest:
+        return new SourceRequestDTO(entity as SourceRequest);
       case entity instanceof GetLauncherUpdateStatusRequest:
         return new GetLauncherUpdateStatusRequestDTO(entity as GetLauncherUpdateStatusRequest);
       case entity instanceof GetNativeProcessingStatusRequest:
@@ -476,6 +479,13 @@ abstract class HiCTAPIRequestDTO<
         return new GetNativeProcessingStatusRequestDTO(
           entity as GetNativeProcessingStatusRequest
         );
+      case "/sources/list":
+      case "/sources/attach":
+      case "/sources/attach_comparison":
+      case "/sources/detach":
+      case "/sources/update":
+      case "/sources/set_assembly":
+        return new SourceRequestDTO(entity as SourceRequest);
       case "/update/status":
         return new GetLauncherUpdateStatusRequestDTO(
           entity as GetLauncherUpdateStatusRequest
@@ -553,6 +563,13 @@ class GetWorkerDiagnosticsRequestDTO extends HiCTAPIRequestDTO<GetWorkerDiagnost
 class GetNativeProcessingStatusRequestDTO extends HiCTAPIRequestDTO<GetNativeProcessingStatusRequest> {
   toDTO(): Record<string, unknown> {
     return {};
+  }
+}
+
+class SourceRequestDTO extends HiCTAPIRequestDTO<SourceRequest> {
+  toDTO(): Record<string, unknown> {
+    const { command } = this.entity;
+    return "options" in command ? { ...command.options } : {};
   }
 }
 

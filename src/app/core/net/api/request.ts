@@ -80,6 +80,24 @@ export class GetLauncherUpdateStatusRequest implements HiCTAPIRequest {
   readonly requestPath = "/update/status";
 }
 
+export type LayerHalf = "FULL" | "UPPER" | "LOWER";
+export type LayerComparisonMode = "LOG_RATIO" | "DIFFERENCE";
+
+export type SourceCommand =
+  | { path: "/sources/list" }
+  | { path: "/sources/attach"; options: { path: string; displayName?: string; half?: LayerHalf } }
+  | { path: "/sources/attach_comparison"; options: { a: string; b: string; mode: LayerComparisonMode } }
+  | { path: "/sources/detach" | "/sources/set_assembly"; options: { id: string } }
+  | { path: "/sources/update"; options: { id: string; displayName?: string; half?: LayerHalf } };
+
+export class SourceRequest implements HiCTAPIRequest {
+  readonly requestPath: SourceCommand["path"];
+
+  constructor(public readonly command: SourceCommand) {
+    this.requestPath = command.path;
+  }
+}
+
 export type RemoteBlastRetrievalSettings = SequenceSearchSettings & {
   remoteRequestId: string;
   searchTarget: "NCBI_REMOTE";

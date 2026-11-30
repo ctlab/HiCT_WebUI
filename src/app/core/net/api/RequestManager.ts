@@ -175,6 +175,7 @@ import {
 } from "./response";
 import { toast } from "vue-sonner";
 import { SequenceAnalysisRequest, type SequenceAnalysisEstimate, type SequenceAnalysisJob } from "./SequenceAnalysisRequest";
+import { SourceRequest, type SourceCommand, type LayerHalf, type LayerComparisonMode } from "./request";
 import { EstimateFastaDotplotRequest, SequenceOverlayRequest, type SequenceOverlayOptions } from "./request";
 import { ListDotplotResultsRequest, OpenDotplotResultRequest, ShowDotplotResultRequest,
   DeleteDotplotResultRequest, DownloadDotplotResultRequest } from "./request";
@@ -276,6 +277,20 @@ export type SecondarySourceCompatibility = {
   primaryBinsByResolution: number[];
   secondaryBinsByResolution: number[];
   mismatchedResolutionOrders: number[];
+};
+
+export type SourceLayerResponse = {
+  id: string;
+  kind: "HIC" | "DOTPLOT" | "MODDOTPLOT" | "COMPARISON";
+  path: string | null;
+  displayName: string;
+  half: LayerHalf;
+  assembly: boolean;
+  version: number;
+  capabilities?: ReturnType<typeof parseSourceCapabilities>;
+  compatibility?: SecondarySourceCompatibility;
+  comparison?: { a: string; b: string; mode: LayerComparisonMode };
+  error?: string;
 };
 
 export type SecondarySourceStatusResponse = {
@@ -2594,21 +2609,41 @@ class RequestManager {
     ).toEntity();
   }
 
+  public async manageSources(command: SourceCommand): Promise<{
+    sources?: SourceLayerResponse[];
+    assemblyInfo?: AssemblyInfo;
+    source?: SourceLayerResponse;
+  }> {
+    const { data } = await this.sendRequest(new SourceRequest(command));
+    if (Array.isArray(data.sources)) {
+      return {
+        sources: data.sources.map((source: SourceLayerResponse) => ({
+          ...source,
+          capabilities: parseSourceCapabilities(source.capabilities),
+        })),
+        assemblyInfo: data.assemblyInfo ? new AssemblyInfoDTO(data.assemblyInfo).toEntity() : undefined,
+      };
+    }
+    return { source: { ...data, capabilities: parseSourceCapabilities(data.capabilities) } };
+  }
+
   public async getVisualizationOptions(
-    request: GetVisualizationOptionsRequest
+    request: GetVisualizationOptionsRequest,
+    source?: string
   ): Promise<VisualizationOptions> {
-    return this.sendRequest(request)
+    return this.sendRequest(request, { params: { source } })
       .then((response) => response.data)
       .then((json) => new VisualizationOptionsDTO(json).toEntity());
   }
 
   public async setVisualizationOptions(
-    request: SetVisualizationOptionsRequest
+    request: SetVisualizationOptionsRequest,
+    source?: string
   ): Promise<VisualizationOptions> {
-    const publishesPipeline = request.options.renderPipeline !== undefined;
+    const publishesPipeline = source === undefined && request.options.renderPipeline !== undefined;
     if (publishesPipeline) ++this.renderPipelineRevision;
     const revision = this.renderPipelineRevision;
-    const response = await this.sendRequest(request);
+    const response = await this.sendRequest(request, { params: { source } });
     if (publishesPipeline && revision === this.renderPipelineRevision)
       this.lastRenderPipelineConfig = request.options.renderPipeline;
     if (publishesPipeline && typeof window !== "undefined")
