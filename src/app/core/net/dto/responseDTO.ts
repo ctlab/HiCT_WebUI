@@ -123,7 +123,8 @@ class ConversionJobResponseDTO extends InboundDTO<ConversionJobResponse> {
       this.json["exportMethod"] as string | undefined,
       this.json["exportValidation"] as string | undefined,
       this.json["exportResolutions"] as ConversionJobResponse["exportResolutions"] | undefined,
-      this.json["temporaryBytes"] as number | undefined
+      this.json["temporaryBytes"] as number | undefined,
+      (this.json["resources"] as ConversionJobResponse["resources"] | null) ?? undefined
     );
   }
 }

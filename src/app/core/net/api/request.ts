@@ -407,7 +407,6 @@ interface MatrixExportOptions {
   readonly targetResolutions?: readonly number[];
   readonly balancing?: "ice" | "scale" | "vc" | "none";
   readonly rebalanceDirect?: boolean;
-  readonly memoryLimitBytes?: number;
 }
 
 class StartConversionJobRequest implements HiCTAPIRequest {
@@ -428,6 +427,7 @@ class StartConversionJobRequest implements HiCTAPIRequest {
       readonly compressionAlgorithm?: string;
       readonly chunkSize?: number;
       readonly parallelism?: number;
+      readonly memoryLimitBytes?: number;
       readonly exportMode?: string;
       readonly exportAllResolutions?: boolean;
       readonly buildResolutionPyramid?: boolean;
@@ -453,6 +453,7 @@ class StartBatchConversionJobsRequest implements HiCTAPIRequest {
       readonly approximateRebin?: boolean;
       readonly parallelJobs: number;
       readonly parallelism: number;
+      readonly memoryLimitBytes?: number;
       readonly overwrite?: boolean;
       readonly resolutions?: string;
       readonly compression?: number;

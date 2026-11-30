@@ -55,6 +55,12 @@ export interface MatrixExportResolution {
   readonly total: number;
 }
 
+export interface ConversionJobResources {
+  readonly threads: number;
+  readonly memoryBudgetBytes: number;
+  readonly reservedMemoryBytes?: number;
+}
+
 class ConversionJobResponse {
   public constructor(
     public readonly jobId: string,
@@ -86,7 +92,8 @@ class ConversionJobResponse {
     public readonly exportMethod?: string,
     public readonly exportValidation?: string,
     public readonly exportResolutions: MatrixExportResolution[] = [],
-    public readonly temporaryBytes?: number
+    public readonly temporaryBytes?: number,
+    public readonly resources?: ConversionJobResources
   ) {}
 }
 

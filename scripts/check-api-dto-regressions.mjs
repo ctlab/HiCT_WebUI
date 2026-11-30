@@ -149,16 +149,20 @@ assert.equal(legacyConversion.etaMillis, 0);
 assert.equal(legacyConversion.stageIndex, undefined);
 assert.equal(legacyConversion.stageCount, undefined);
 assert.deepEqual(legacyConversion.exportResolutions, []);
+assert.equal(legacyConversion.resources, undefined);
+const resources = { threads: 24, memoryBudgetBytes: 16000000000, reservedMemoryBytes: 5100000000 };
 const exportJob = new ConversionJobResponseDTO({
   exportMethod: "hictk",
   exportValidation: "passed",
   exportResolutions: [{ resolution: 5000, phase: "done", done: 12, total: 12 }],
   temporaryBytes: 0,
+  resources,
 }).toEntity();
 assert.equal(exportJob.exportMethod, "hictk");
 assert.equal(exportJob.exportValidation, "passed");
 assert.deepEqual(exportJob.exportResolutions, [{ resolution: 5000, phase: "done", done: 12, total: 12 }]);
 assert.equal(exportJob.temporaryBytes, 0);
+assert.deepEqual(exportJob.resources, resources);
 const baseQuery = new TrackQueryResponseDTO({
   startBp: 3,
   endBp: 6,
@@ -436,6 +440,10 @@ for (const request of [
   const dto = HiCTAPIRequestDTO.toDTOClass(request).toDTO();
   for (const [name, expected] of Object.entries(exportOptions)) assert.deepEqual(dto[name], expected);
 }
+const importResourceOptions = new requestClasses.StartConversionJobRequest({
+  filename: "source.mcool", parallelism: 2, memoryLimitBytes: 2 ** 30,
+});
+assert.equal(HiCTAPIRequestDTO.toDTOClass(importResourceOptions).toDTO().memoryLimitBytes, 2 ** 30);
 for (const exactContig of [undefined, false, true]) {
   const request = new requestClasses.MoveSelectionRangeRequest({
     startBP: 10, endBP: 20, targetStartBP: 0, exactContig,

@@ -79,8 +79,6 @@
       </template>
     </div>
     <div v-if="exportRows.length && active(job)" class="job-meta">
-      <span v-if="exportResources.threads"><i class="bi bi-cpu" /> {{ exportResources.threads }} threads</span>
-      <span v-if="exportResources.budget"><i class="bi bi-memory" /> {{ formatBytes(exportResources.inflight) }} of {{ formatBytes(exportResources.budget) }}</span>
       <span v-if="job.temporaryBytes !== undefined"><i class="bi bi-hdd" /> temp {{ formatBytes(job.temporaryBytes) }}</span>
       <span v-if="job.etaMillis >= 0" class="ms-auto">about {{ formatDuration(job.etaMillis) }} left</span>
     </div>
@@ -96,6 +94,8 @@
     >
       <span :style="{ width: progress + '%' }"></span>
     </div>
+    <p v-if="job.status === 'running' && resourceSummary" class="conversion-resources small text-muted mb-1"
+      title="Memory reserved by running conversion tasks">{{ resourceSummary }}</p>
     <div v-if="job.status === 'finished'" class="job-meta">
       <span
         >{{ basename(job.outputFilename) }} ·
@@ -164,6 +164,7 @@ import type { ConversionJobResponse, MatrixExportResolution } from "@/app/core/n
 import { formatLength } from "@/app/core/format/formatSignal";
 import UniversalFileSelector from "@/app/ui/components/upper_ribbon/UniversalFileSelector.vue";
 import { extractErrorMessage } from "@/app/core/net/api/errorMessage";
+import { formatConversionResources } from "./conversionResources";
 
 const props = withDefaults(
   defineProps<{
@@ -192,14 +193,7 @@ const exportRows = computed(() => job.value?.exportResolutions.filter((level, in
   index < 5 || level.phase !== "done") ?? []);
 const hiddenFinishedLevels = computed(() => (job.value?.exportResolutions.length ?? 0) - exportRows.value.length);
 const compactCount = new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 });
-const exportResources = computed(() => {
-  const lines = job.value?.logs ?? [];
-  for (let index = lines.length - 1; index >= 0; index--) {
-    const match = /HICT_ENGINE inflight=(\d+) limit=\d+ budget=(\d+) threads=(\d+)/.exec(lines[index]);
-    if (match) return { inflight: Number(match[1]), budget: Number(match[2]), threads: Number(match[3]) };
-  }
-  return { inflight: 0, budget: 0, threads: 0 };
-});
+const resourceSummary = computed(() => formatConversionResources(job.value?.resources));
 
 function exportPercent(level: MatrixExportResolution): number {
   if (level.phase === "done") return 100;

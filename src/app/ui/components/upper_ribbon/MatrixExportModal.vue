@@ -279,7 +279,7 @@
               <template v-if="exportMethod === 'hictk'">temp about {{ formatBytes(estimatedRebuildTemporaryBytes) }} · </template>
               {{ formatBytes(info.freeBytes) }} free
             </span>
-            <span><i class="bi bi-cpu" /> Up to {{ parallelism > 0 ? parallelism : info.threads }} threads</span>
+            <span><i class="bi bi-cpu" /> Up to {{ parallelism || info.threads }} threads</span>
             <span><i class="bi bi-memory" /> Up to {{ formatBytes(memoryLimitBytes || info.memoryLimitBytes) }} memory</span>
             <span v-if="estimateSeconds > 0"><i class="bi bi-clock" /> About {{ formatTime(estimateSeconds) }}</span>
           </div>
@@ -326,23 +326,9 @@
                   max="9"
                 />
               </div>
-              <div class="col-md-2">
-                <label class="form-label" for="export-matrix-threads">Threads</label>
-                <input
-                  id="export-matrix-threads"
-                  v-model.number="parallelism"
-                  class="form-control"
-                  type="number"
-                  min="-1"
-                  title="-1: automatic server CPU allocation"
-                />
-              </div>
-              <div class="col-md-4">
-                <label class="form-label" for="export-matrix-memory">Memory limit (GiB)</label>
-                <input id="export-matrix-memory" v-model.number="memoryGiB" class="form-control" type="number"
-                  min="0.25" step="0.25" :placeholder="info ? String(info.memoryLimitBytes / 2 ** 30) : 'Automatic'" />
-              </div>
             </div>
+            <ConversionResourceFields id-prefix="export-matrix" v-model:threads="parallelism"
+              v-model:memory-gib="memoryGiB" :default-memory-bytes="info?.memoryLimitBytes" />
 
             <div class="form-check mb-3">
               <input
@@ -489,6 +475,8 @@ import { formatLength as formatResolution } from "@/app/core/format/formatSignal
 import { formatEstimateBytes as formatBytes } from "@/app/core/sequence/formatEstimateBytes";
 import UniversalFileSelector from "@/app/ui/components/upper_ribbon/UniversalFileSelector.vue";
 import ConverterStatusChecker from "@/app/ui/components/upper_ribbon/converter/ConverterStatusChecker.vue";
+import ConversionResourceFields from "./converter/ConversionResourceFields.vue";
+import { conversionMemoryBytes, conversionResourceError, type ConversionResourceInput } from "./converter/conversionResources";
 
 const emit = defineEmits<{
   (e: "dismissed"): void;
@@ -524,9 +512,9 @@ const hasSequenceCuts = computed(
 const overwrite = ref(false);
 const compressionAlgorithm = ref("deflate");
 const compression = ref(6);
-const parallelism = ref(-1);
-const memoryGiB = ref<number | "">("");
-const memoryLimitBytes = computed(() => memoryGiB.value === "" ? undefined : Math.round(memoryGiB.value * 2 ** 30));
+const parallelism = ref<ConversionResourceInput>("");
+const memoryGiB = ref<ConversionResourceInput>("");
+const memoryLimitBytes = computed(() => conversionMemoryBytes(memoryGiB.value));
 const info = ref<MatrixExportInfo | null>(null);
 const infoLoading = ref(false);
 const infoError = ref("");
@@ -619,16 +607,7 @@ const numericError = computed(() => {
     compression.value > 9
   )
     return "Compression level must be a whole number from 0 to 9.";
-  if (
-    !Number.isInteger(parallelism.value) ||
-    parallelism.value < -1 ||
-    parallelism.value > 2147483647
-  )
-    return "Threads must be a whole number from -1 to 2147483647.";
-  if (memoryGiB.value !== "" && (!Number.isSafeInteger(memoryLimitBytes.value ?? NaN) || memoryGiB.value < 0.25)) {
-    return "Memory limit must be at least 0.25 GiB.";
-  }
-  return "";
+  return conversionResourceError(parallelism.value, memoryGiB.value);
 });
 const submitError = computed(() => {
   if (numericError.value) return numericError.value;
@@ -865,7 +844,7 @@ async function startExport(): Promise<void> {
           overwrite: overwrite.value,
           compression: compression.value,
           compressionAlgorithm: compressionAlgorithm.value,
-          parallelism: parallelism.value,
+          parallelism: parallelism.value || undefined,
           exportMode: exportMethod.value,
           approximateRebin: effectiveApproximateRebin.value,
           baseResolution: exportMethod.value === "hictk" ? baseResolution.value

@@ -555,6 +555,10 @@
                           }"
                         ></div>
                       </div>
+                      <small v-if="runState.currentConversion.status === 'running' && currentConversionResources"
+                        class="d-block mt-1 text-muted" title="Memory reserved by running conversion tasks">
+                        {{ currentConversionResources }}
+                      </small>
                       <details
                         v-if="conversionLogVisibleLineCount > 0"
                         class="wizard-conversion-log mt-2"
@@ -663,6 +667,8 @@
                     <h6>Conversion</h6>
                     <div class="wizard-card mb-3">
                       <div class="wizard-card-body">
+                        <ConversionResourceFields id-prefix="wizard-conversion" v-model:threads="conversionThreads"
+                          v-model:memory-gib="conversionMemoryGiB" />
                         <div class="form-check">
                           <input
                             id="primary-force-conversion"
@@ -1299,6 +1305,13 @@
 
 <script setup lang="ts">
 import AdvancedSection from "@/app/ui/components/common/AdvancedSection.vue";
+import ConversionResourceFields from "./converter/ConversionResourceFields.vue";
+import {
+  conversionMemoryBytes,
+  conversionResourceError,
+  formatConversionResources,
+  type ConversionResourceInput,
+} from "./converter/conversionResources";
 import { askForConfirmation } from "@/app/ui/confirmAction";
 import { reportFailure } from "@/app/ui/reportFailure";
 import { waitForConversionJob } from "@/app/core/net/api/waitForConversionJob";
@@ -1530,6 +1543,8 @@ const precomputeTracks = ref(true);
 const forceTrackPrecompute = ref(false);
 const dropCachesBeforeRun = ref(false);
 const buildResolutionPyramid = ref(true);
+const conversionThreads = ref<ConversionResourceInput>("");
+const conversionMemoryGiB = ref<ConversionResourceInput>("");
 const balanceInputCoolers = ref(true);
 const blendMode = ref<WizardBlendMode>("OVER");
 const topOpacity = ref(0.5);
@@ -1567,6 +1582,7 @@ const runState = reactive<{
   currentConversion: null,
   trackPrecomputeStatus: null,
 });
+const currentConversionResources = computed(() => formatConversionResources(runState.currentConversion?.resources));
 
 const conversionLogExpanded = ref(false);
 const conversionLogText = ref("");
@@ -1839,6 +1855,8 @@ const hicAssemblyAndFastaWarning = computed(
 const canRunWizard = computed(() => wizardBlockingIssues.value.length === 0);
 const wizardBlockingIssues = computed(() => {
   const issues: string[] = [];
+  const resourceError = conversionResourceError(conversionThreads.value, conversionMemoryGiB.value);
+  if (resourceError) issues.push(resourceError);
   if (
     primarySource.resolving ||
     (requiresSecondarySource.value && secondarySource.resolving)
@@ -2611,6 +2629,8 @@ const ensureOpenedFilename = async (source: SourceDraft): Promise<string> => {
       chromSizesFilename: source.chromSizesFilename || undefined,
       binSize: typeof source.binSize === "number" ? source.binSize : undefined,
       countAsFloat: source.countAsFloat || undefined,
+      parallelism: conversionThreads.value || undefined,
+      memoryLimitBytes: conversionMemoryBytes(conversionMemoryGiB.value),
       buildResolutionPyramid: buildResolutionPyramid.value,
       balanceInputCoolers: balanceInputCoolers.value,
     })

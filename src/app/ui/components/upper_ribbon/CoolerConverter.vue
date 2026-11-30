@@ -296,16 +296,8 @@
                     min="1"
                   />
                 </div>
-                <div class="mb-3">
-                  <label class="form-label">Parallelism per file</label>
-                  <input
-                    type="number"
-                    class="form-control"
-                    v-model.number="batchParallelism"
-                    min="-1"
-                    title="-1: automatic server CPU allocation"
-                  />
-                </div>
+                <ConversionResourceFields id-prefix="batch-conversion" v-model:threads="batchParallelism"
+                  v-model:memory-gib="batchMemoryGiB" />
                 <label class="form-check">
                   <input
                     v-model="forceConversion"
@@ -526,6 +518,8 @@ import { StartBatchConversionJobsRequest } from "@/app/core/net/api/request";
 import type { ConversionJobResponse, ConversionToolchainStatusResponse } from "@/app/core/net/api/response";
 import { useBackgroundJobsUiStore } from "@/app/stores/backgroundJobsUiStore";
 import ConverterStatusChecker from "./converter/ConverterStatusChecker.vue";
+import ConversionResourceFields from "./converter/ConversionResourceFields.vue";
+import { conversionMemoryBytes, conversionResourceError, type ConversionResourceInput } from "./converter/conversionResources";
 import FileSelectionTable from "@/app/ui/components/common/FileSelectionTable.vue";
 import type { FileSelectionTableEntry } from "@/app/ui/components/common/FileSelectionTableTypes";
 import { useEscDismissableDialog } from "@/app/ui/escapeDialogRegistry";
@@ -579,7 +573,8 @@ const batchChromSizesFilename: Ref<string> = ref("");
 const batchBinSize: Ref<number | null> = ref(null);
 const sidecarSelectorKind: Ref<"bin-table" | "chrom-sizes" | null> = ref(null);
 const batchParallelJobs: Ref<number> = ref(2);
-const batchParallelism: Ref<number> = ref(-1);
+const batchParallelism = ref<ConversionResourceInput>("");
+const batchMemoryGiB = ref<ConversionResourceInput>("");
 const batchJobIds: Ref<string[]> = ref([]);
 const batchJobs = ref(new Map<string, ConversionJobResponse>());
 const jobsUi = useBackgroundJobsUiStore();
@@ -866,7 +861,8 @@ async function startBatchConversion(): Promise<void> {
         files,
         assemblyFilename: batchAssemblyFilename.value || undefined,
         parallelJobs: batchParallelJobs.value,
-        parallelism: batchParallelism.value,
+        parallelism: batchParallelism.value || -1,
+        memoryLimitBytes: conversionMemoryBytes(batchMemoryGiB.value),
         overwrite: overwriteExisting || forceConversion.value,
         binTableFilename: batchBinTableFilename.value || undefined,
         chromSizesFilename: batchChromSizesFilename.value || undefined,
@@ -936,6 +932,8 @@ function onBatchStatusUpdate(job: ConversionJobResponse): void {
 }
 
 const batchBlockedMessage = computed(() => {
+  const resourceError = conversionResourceError(batchParallelism.value, batchMemoryGiB.value);
+  if (resourceError) return resourceError;
   if (
     typeof batchBinSize.value === "number" &&
     (!Number.isSafeInteger(batchBinSize.value) || batchBinSize.value < 1)
