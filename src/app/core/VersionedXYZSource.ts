@@ -42,6 +42,9 @@ import { prepareColorFraction, type CurveMode } from "@/app/core/visualization/c
 
 const PROJECTED_TILE_CACHE_BYTES = 48 * 1024 * 1024;
 
+type SignalExtrema = { min: number; max: number };
+type TileResponseStatistics = { signals?: TileSignals; layerSignalRange?: SignalExtrema };
+
 class VersionedXYZContactMapSource extends XYZ {
   protected sourceVersion: number;
   private tileGeneration = 0;
@@ -165,19 +168,31 @@ class VersionedXYZContactMapSource extends XYZ {
     });
   }
 
-  public loadedViewportSignals(extent: number[]): TileSignals[] {
-    const values: TileSignals[] = [];
+  private loadedViewportStatistics(extent: number[]): TileResponseStatistics[] {
+    const values: TileResponseStatistics[] = [];
     const grid = this.getTileGrid();
     if (!grid) return values;
     this.tileCache.forEach((tile) => {
       if (!intersects(extent, grid.getTileCoordExtent(tile.getTileCoord())))
         return;
-      const signals = (
-        tile as ImageTile & { lastResponse?: { signals?: TileSignals } }
-      ).lastResponse?.signals;
-      if (signals) values.push(signals);
+      const response = (tile as ImageTile & { lastResponse?: TileResponseStatistics }).lastResponse;
+      if (response) values.push(response);
     });
     return values;
+  }
+
+  public loadedViewportSignals(extent: number[]): TileSignals[] {
+    return this.loadedViewportStatistics(extent).flatMap(({ signals }) => signals ? [signals] : []);
+  }
+
+  public loadedViewportLayerRanges(extent: number[]): SignalExtrema[] {
+    return this.loadedViewportStatistics(extent).flatMap(({ layerSignalRange, signals }) => {
+      const range = layerSignalRange ?? signals?.processed[0]?.range ?? signals?.raw;
+      if (range?.min == null || range.max == null || !Number.isFinite(range.min) || !Number.isFinite(range.max)) {
+        return [];
+      }
+      return [{ min: range.min, max: range.max }];
+    });
   }
 
   private failFigureTile(tile: object): void {

@@ -2497,12 +2497,10 @@ class HiCViewAndLayersManager {
     const size = map.getSize();
     const source = this.layerStack?.layerFor(id)?.getSource();
     if (!size || !source) return;
-    const visible = source.loadedViewportSignals(this.view.calculateExtent(size));
-    const ranges = visible.map((tile) => tile.processed[0]?.range ?? tile.raw)
-      .filter((range) => range.count > 0 && range.min != null && range.max != null);
+    const ranges = source.loadedViewportLayerRanges(this.view.calculateExtent(size));
     if (ranges.length) return {
-      min: Math.min(...ranges.map(range => range.min!)),
-      max: Math.max(...ranges.map(range => range.max!)),
+      min: Math.min(...ranges.map(range => range.min)),
+      max: Math.max(...ranges.map(range => range.max)),
     };
   }
 
