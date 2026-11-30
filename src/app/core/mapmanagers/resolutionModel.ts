@@ -31,6 +31,20 @@ export interface NavigationResolutionModel {
   pixelResolutionSet: number[];
 }
 
+export function projectedOverlaySampleFactor(
+  primary: LayerResolutionDescriptor,
+  secondary: LayerResolutionDescriptor,
+  viewResolution: number
+): number {
+  const nativeRatio = primary.bpResolution / secondary.bpResolution;
+  const maximum = Math.min(65_536, primary.bpResolution);
+  if (nativeRatio > 1 && viewResolution <= secondary.pixelResolution) {
+    return Math.min(maximum, Number.isInteger(nativeRatio) ? nativeRatio : Math.ceil(2 * nativeRatio));
+  }
+  const oversampling = Math.min(maximum, nativeRatio, primary.pixelResolution / viewResolution);
+  return oversampling > 1 ? 2 ** Math.floor(Math.log2(oversampling)) : 1;
+}
+
 export function buildSourceResolutionDescriptorSet(
   sourceName: MatrixSourceName,
   resolutionsRaw: readonly number[],

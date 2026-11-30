@@ -114,6 +114,7 @@ import {
   buildSourceResolutionDescriptorSet,
   calculateMaximumScaledImageSize as calculateMaximumScaledImageSizeForSets,
   getNavigationResolutionModel as getNavigationResolutionModelForSets,
+  projectedOverlaySampleFactor,
   selectNearestResolution,
   getResolutionDescriptorForViewResolution,
   getVectorResolutionTuples as getVectorResolutionTuplesForSets,
@@ -1330,16 +1331,21 @@ class HiCViewAndLayersManager {
     return calculateMaximumScaledImageSizeForSets(primarySet, secondarySet);
   }
 
+  private getNavigationResolutionSets(): SourceResolutionDescriptorSet[] {
+    return [
+      this.primaryResolutionSet,
+      ...(this.secondaryResolutionSet ? [this.secondaryResolutionSet] : []),
+      ...(this.layerStack?.visibleResolutionSets() ?? []),
+    ];
+  }
+
   public getNavigationResolutionModel(): {
     resolutions: number[];
     pixelResolutionSet: number[];
   } {
-    const descriptors = [
-      ...this.getEnabledResolutionTuples(this.primaryResolutionSet),
-      ...(this.secondaryResolutionSet
-        ? this.getEnabledResolutionTuples(this.secondaryResolutionSet)
-        : []),
-    ].sort((a, b) => a.pixelResolution - b.pixelResolution);
+    const descriptors = this.getNavigationResolutionSets()
+      .flatMap(set => this.getEnabledResolutionTuples(set))
+      .sort((a, b) => a.pixelResolution - b.pixelResolution);
     const byPixelResolution = new Map<number, LayerResolutionDescriptor>();
     for (const descriptor of descriptors) {
       if (!byPixelResolution.has(descriptor.pixelResolution)) {
@@ -1366,12 +1372,8 @@ class HiCViewAndLayersManager {
   }
 
   public getAllNavigationBpResolutions(): number[] {
-    return Array.from(
-      new Set([
-        ...this.primaryResolutionSet.resolutions,
-        ...(this.secondaryResolutionSet?.resolutions ?? []),
-      ])
-    ).sort((a, b) => a - b);
+    return [...new Set(this.getNavigationResolutionSets().flatMap(set => set.resolutions))]
+      .sort((a, b) => a - b);
   }
 
   public getEnabledBpResolutions(): number[] {
@@ -1398,7 +1400,7 @@ class HiCViewAndLayersManager {
     this.mapManager.getMap().changed();
   }
 
-  private getEnabledResolutionTuples(
+  public getEnabledResolutionTuples(
     set: SourceResolutionDescriptorSet
   ): LayerResolutionDescriptor[] {
     if (!this.enabledBpResolutions || this.enabledBpResolutions.size === 0) {
@@ -2480,6 +2482,7 @@ class HiCViewAndLayersManager {
     store.reset();
     this.stopLayerStackWatch = watch(() => [store.layers, store.usesRegisteredRenderer] as const, () => {
       this.layerStack?.trackResolutionSets(store.layers, this.coordinateBaseBp);
+      this.updateWheelZoomResolutionModel();
       this.syncLayerVisibilityForCurrentResolution();
     });
     this.syncLayerVisibilityForCurrentResolution();
@@ -3883,23 +3886,7 @@ class HiCViewAndLayersManager {
   ): boolean {
     const target = this.view.getResolution() ?? primary.pixelResolution;
     const nativeRatio = primary.bpResolution / secondary.bpResolution;
-    const maximumFactor = Math.min(65_536, primary.bpResolution);
-    const oversampling = Math.min(
-      maximumFactor,
-      nativeRatio,
-      primary.pixelResolution / target
-    );
-    const sampleFactor =
-      nativeRatio > 1 && target <= secondary.pixelResolution
-        ? Math.min(
-            maximumFactor,
-            Number.isInteger(nativeRatio)
-              ? nativeRatio
-              : Math.ceil(2 * nativeRatio)
-          )
-        : oversampling > 1
-        ? 2 ** Math.floor(Math.log2(oversampling))
-        : 1;
+    const sampleFactor = projectedOverlaySampleFactor(primary, secondary, target);
     // The server bounds reads to 32 Mi native cells per projected tile. A
     // fine-only overlay can exceed that budget until the user zooms closer.
     const nativeEdge =

@@ -6,6 +6,7 @@ import { VersionedXYZContactMapSource } from "../VersionedXYZSource";
 import type { HiCViewAndLayersManager } from "./HiCViewAndLayersManager";
 import {
   buildSourceResolutionDescriptorSet,
+  projectedOverlaySampleFactor,
   selectNearestResolution,
   type LayerResolutionDescriptor,
   type SourceResolutionDescriptorSet,
@@ -40,6 +41,15 @@ export class LayerStackRenderer {
 
   public pixelResolutionFor(id: string, bpResolution: number): number | undefined {
     return this.resolutionSets.get(id)?.resolutionToPixelResolution.get(bpResolution);
+  }
+
+  public visibleResolutionSets(): SourceResolutionDescriptorSet[] {
+    const stack = useLayersStore();
+    if (!stack.usesRegisteredRenderer) return [];
+    return stack.layers.flatMap(layer => {
+      const set = this.resolutionSets.get(layer.id);
+      return layer.visible && !layer.error && set ? [set] : [];
+    });
   }
 
   public dispose() {
@@ -85,7 +95,7 @@ export class LayerStackRenderer {
         continue;
       }
       const set = this.resolutionSets.get(layerState.id);
-      const native = set?.resolutionTuples.length ? selectNearestResolution(set.resolutionTuples, resolution)
+      const native = set?.resolutionTuples.length ? selectNearestResolution(this.manager.getEnabledResolutionTuples(set), resolution)
         : nativePrimary;
       const sharedReference = layerState.compatibility?.sharedReference === true;
       const comparison = layerState.kind === "COMPARISON";
@@ -95,11 +105,7 @@ export class LayerStackRenderer {
         ? (this.manager.mapManager.contigDimensionHolder.prefix_sum_bp.at(-1) ?? 0) / coordinateBaseBp
         : projected || comparison || layerState.assembly
           ? primaryExtentSize : (set?.imageSizes[native.imageSizeIndex] ?? 0) * native.pixelResolution;
-      const sampleFactor = projected
-        ? Math.max(1, Math.min(65_536, nativePrimary.bpResolution,
-            Math.floor(nativePrimary.bpResolution / native.bpResolution),
-            2 ** Math.max(0, Math.floor(Math.log2(nativePrimary.pixelResolution / resolution)))))
-        : 1;
+      const sampleFactor = projected ? projectedOverlaySampleFactor(nativePrimary, native, resolution) : 1;
       const edge = Math.ceil(this.manager.tileSize * (nativePrimary.bpResolution / native.bpResolution + 1) / sampleFactor) + 2;
       if (!(size > 0) || (projected && edge ** 2 > 32 * 1024 * 1024)) {
         if (existing?.layer.getVisible()) {
@@ -163,6 +169,7 @@ export class LayerStackRenderer {
       layer.getSource()?.resumeLoading();
       layer.set("blend", layerState.blend);
       layer.set("bpResolution", bpResolution);
+      layer.set("projectionKey", projected ? `${nativePrimary.bpResolution}/${bpResolution}/${sampleFactor}` : undefined);
       layer.set("pixelResolution", pixelResolution);
       layer.setZIndex(this.manager.layersZIndices.HIC_MAP_LAYER_Z_INDEX + state.layers.length - index);
       layer.setOpacity(layerState.opacity);
