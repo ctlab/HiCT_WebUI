@@ -85,11 +85,11 @@
       <span class="view-caption">View</span>
       <input aria-label="Histogram view from" inputmode="decimal" :value="String(viewFrom)"
         :aria-invalid="invalid.from || undefined" @focus="selectViewInput" @change="editView('from', $event)"
-        @keydown.enter.prevent="commitViewInput" />
+        @keydown.enter.prevent="commitViewInput('from', $event)" />
       <span aria-hidden="true">–</span>
       <input aria-label="Histogram view to" inputmode="decimal" :value="String(viewTo)"
         :aria-invalid="invalid.to || undefined" @focus="selectViewInput" @change="editView('to', $event)"
-        @keydown.enter.prevent="commitViewInput" />
+        @keydown.enter.prevent="commitViewInput('to', $event)" />
       <button type="button" class="view-action ms-auto" title="Fit view to colour range" aria-label="Fit view to colour range" @click="emit('fit-view')">
         <i class="bi bi-arrows-angle-contract" aria-hidden="true"></i>
       </button>
@@ -197,18 +197,21 @@ const invalidTimers: Partial<Record<"from" | "to", number>> = {};
 function selectViewInput(event: FocusEvent): void {
   (event.currentTarget as HTMLInputElement).select();
 }
-function commitViewInput(event: KeyboardEvent): void {
+function commitViewInput(side: "from" | "to", event: KeyboardEvent): void {
+  editView(side, event);
   (event.currentTarget as HTMLInputElement).blur();
 }
 function editView(side: "from" | "to", event: Event): void {
   const input = event.currentTarget as HTMLInputElement;
   const value = input.value.trim() ? Number(input.value) : NaN;
+  const previous = side === "from" ? props.viewFrom : props.viewTo;
+  if (value === previous) return;
   const from = side === "from" ? value : Math.max(props.viewFrom, props.viewMinimum);
   const to = side === "to" ? value : props.viewTo;
   window.clearTimeout(invalidTimers[side]);
   invalid[side] = !validHistogramView({ from, to }, props.viewMinimum);
   if (invalid[side]) {
-    input.value = String(side === "from" ? props.viewFrom : props.viewTo);
+    input.value = String(previous);
     invalidTimers[side] = window.setTimeout(() => { invalid[side] = false; }, 2000);
     return;
   }
