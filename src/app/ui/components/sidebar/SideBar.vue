@@ -141,7 +141,8 @@
         :network-manager="props.mapManager.networkManager"
         :expanded="activeSidebarPanel === 'history'"
       />
-      <div v-if="props.mapManager" class="sidebar-panel-content">
+      <div v-if="props.mapManager" class="sidebar-panel-content"
+        :class="{ 'sidebar-panel-content--visualization': activeSidebarPanel === 'visualization' }">
         <template v-if="activeSidebarPanel === 'visualization'">
           <div
             v-if="showLayerSelector"
@@ -588,16 +589,20 @@ function syncActiveTarget(): void {
   activeVisualizationTargetId.value = inHalf[0]?.id ?? targets[0]?.id ?? null;
 }
 
+let visualizationSourceGeneration = 0;
 async function refreshVisualizationSources(): Promise<void> {
-  if (!props.mapManager || props.mapManager.isDisposed) return;
+  const requestGeneration = ++visualizationSourceGeneration;
+  const manager = props.mapManager;
+  if (!manager || manager.isDisposed) return;
   const [status, targets] = await Promise.all([
-    props.mapManager.networkManager.requestManager
+    manager.networkManager.requestManager
       .getSecondarySourceStatus()
       .catch(() => null),
-    props.mapManager.visualizationManager
+    manager.visualizationManager
       .getVisualizationPipelineTargets()
       .catch(() => []),
   ]);
+  if (requestGeneration !== visualizationSourceGeneration || manager !== props.mapManager || manager.isDisposed) return;
   secondaryAttached.value = Boolean(status?.attached);
   pipelineTargets.value = targets;
   syncActiveTarget();
@@ -609,6 +614,7 @@ watch(
       props.mapManager,
       presentationMode.value,
       activeVisualizationSource.value,
+      secondaryMapFilename.value,
     ] as const,
   () => {
     void refreshVisualizationSources();
@@ -1020,6 +1026,7 @@ function selectVisualizationSource(source: "PRIMARY" | "SECONDARY"): void {
 
 <style scoped>
 .sidebar {
+  --hict-visualization-apply-height: 34px;
   /* sidebar */
 
   /* Auto layout */
@@ -1176,6 +1183,10 @@ function selectVisualizationSource(source: "PRIMARY" | "SECONDARY"): void {
   overflow-x: hidden;
   scroll-padding-bottom: 46px;
   width: 100%;
+}
+
+.sidebar-panel-content--visualization {
+  padding-bottom: var(--hict-visualization-apply-height);
 }
 
 .visualization-source-selector {

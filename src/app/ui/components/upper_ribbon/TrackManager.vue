@@ -908,6 +908,7 @@ import type {
   TracksPrecomputeStatusResponse,
 } from "@/app/core/net/api/response";
 import { useUiSettingsStore } from "@/app/stores/uiSettingsStore";
+import { useMatrixViewStore } from "@/app/stores/matrixViewStore";
 import CoolerConverter from "@/app/ui/components/upper_ribbon/CoolerConverter.vue";
 import UniversalFileSelector from "@/app/ui/components/upper_ribbon/UniversalFileSelector.vue";
 import { useEscDismissableDialog } from "@/app/ui/escapeDialogRegistry";
@@ -1349,6 +1350,21 @@ const applyAssemblyInfo = (assemblyInfo: AssemblyInfo): void => {
   void props.mapManager.linearTrackManager.clearCachesAndRender();
 };
 
+function refreshVisualizationSources(): void {
+  window.dispatchEvent(new CustomEvent("hict:render-pipeline-changed"));
+}
+
+async function fitAttachedContactMap(manager: ContactMapManager, status: SecondarySourceStatusResponse): Promise<void> {
+  refreshVisualizationSources();
+  if (status.capabilities?.contactNormalization.state === "UNAVAILABLE") return;
+  try {
+    await manager.visualizationManager.fitSecondaryViewportLevels();
+    refreshVisualizationSources();
+  } catch (error) {
+    console.debug("Could not fit Secondary color levels", error);
+  }
+}
+
 const onAttachSecondarySource = async () => {
   if (
     sourceChanging.value ||
@@ -1376,6 +1392,7 @@ const onAttachSecondarySource = async () => {
     );
     if (response.assemblyInfo) applyAssemblyInfo(response.assemblyInfo);
     await props.mapManager.reloadTilesFromBackend();
+    await fitAttachedContactMap(props.mapManager, response);
     await refreshSecondaryStatus();
     toast.success("Secondary source attached");
   } catch (err) {
@@ -1412,6 +1429,7 @@ const onProceedSecondaryWithMismatch = async () => {
     }
     selectedSecondaryFile.value = filenameToOpen;
     await props.mapManager.reloadTilesFromBackend();
+    await fitAttachedContactMap(props.mapManager, secondaryStatus.value);
     await refreshSecondaryStatus();
     toast.success("Secondary source attached with compatibility warning");
   } catch (err) {
@@ -1432,7 +1450,10 @@ const onDetachSecondarySource = async () => {
     props.mapManager.viewAndLayersManager.setSecondaryResolutionModel(
       undefined
     );
+    useMatrixViewStore().setPresentationMode("single");
+    useMatrixViewStore().setActiveVisualizationSource("PRIMARY");
     await props.mapManager.reloadTilesFromBackend();
+    refreshVisualizationSources();
     if (secondaryStatus.value.assemblySource === "PRIMARY") {
       const result =
         await props.mapManager.networkManager.requestManager.setAssemblyInfoSource(

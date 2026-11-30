@@ -1224,10 +1224,16 @@ class RequestManager {
   }
 
   public async canJoinSession(address?: string): Promise<boolean> {
+    return (await this.getSessionAvailability(address)).available;
+  }
+
+  public async getSessionAvailability(address?: string): Promise<{ available: boolean; filename?: string }> {
     const reply = await this.sendRequest(
       new SessionAvailabilityRequest(), { method: "GET" }, address
     );
-    return reply.data?.available === true;
+    const available = reply.data?.available === true;
+    const filename = reply.data?.filename;
+    return { available, filename: available && typeof filename === "string" ? filename : undefined };
   }
 
   public async attachSession(address?: string): Promise<AttachedSession> {

@@ -1653,7 +1653,7 @@ function finiteOr(value: number, fallback: number): number {
   bottom: 6px;
   z-index: 2;
   width: 100%;
-  min-height: 34px;
+  min-height: var(--hict-visualization-apply-height, 34px);
   border-radius: 7px;
   font-size: 0.8rem;
   font-weight: 600;

@@ -953,6 +953,73 @@ class VisualizationManager {
     return cloneRecord(target.node.input);
   }
 
+  public async fitSecondaryViewportLevels(): Promise<void> {
+    const context = this.captureVisualizationContext("SECONDARY", null);
+    const request = this.mapManager.networkManager.requestManager;
+    const sourceRevision = request.getNormalizationSourceRevision("SECONDARY");
+    const editRevision = this.drafts.revision(context);
+    const isCurrent = () => !this.mapManager.isDisposed &&
+      request.getNormalizationSourceRevision("SECONDARY") === sourceRevision &&
+      this.drafts.revision(context) === editRevision;
+    const config = await this.getActiveRenderPipelineConfig();
+    const target = config && collectConfigColormapTargets(config).find(
+      (candidate) => candidate.profile.source === "SECONDARY"
+    );
+    const pipelineRevision = request.renderPipelineRevision;
+    const primary = target
+      ? undefined
+      : await request.getVisualizationOptions(new GetVisualizationOptionsRequest({}));
+    const secondary = primary && buildColorExpression("SECONDARY", primary);
+    const expression = target?.node.input ??
+      (secondary?.type === "colormap" ? secondary.input : undefined);
+    if (!isRecord(expression)) return;
+    const sample = await querySignalHistogram(this.mapManager, diagnosticBounds(this.mapManager), {
+      // The expression reads Secondary on the shared display grid.
+      source: "PRIMARY",
+      signalMode: "PIPELINE_SIGNAL",
+      expression,
+      domain: "matrix",
+      tileEdge: 64,
+      concurrency: 4,
+    });
+    const { lower, upper } = viewportLevels(sample.values, false);
+    await this.runVisualizationMutation(context, async () => {
+      if (!isCurrent()) return;
+      if (primary && secondary?.type === "colormap") {
+        if (request.renderPipelineRevision !== pipelineRevision) return;
+        const primaryColor = buildColorExpression("PRIMARY", primary);
+        const blend = (bottom: unknown) => ({
+          type: "pixel_blend",
+          mode: "OVER",
+          top: {
+            ...secondary,
+            startColor: secondary.startColor.slice(0, 7) + "00",
+            minSignal: lower,
+            maxSignal: upper,
+          },
+          bottom,
+          topOpacity: 0.5,
+          bottomOpacity: 1,
+        });
+        await request.setRenderPipelineConfig({
+          ...config,
+          enabled: true,
+          upperExpression: blend(config?.upperExpression ?? primaryColor),
+          lowerExpression: blend(config?.lowerExpression ?? primaryColor),
+        });
+        useMatrixViewStore().setPresentationMode("overlay");
+        await this.mapManager.reloadTilesFromBackend();
+        return;
+      }
+      const options = await this.freshVisualizationOptions(context);
+      if (!isCurrent()) return;
+      await this.applyVisualizationSnapshot(context, applyVisualizationDraft(options, {
+        minSignal: lower,
+        maxSignal: upper,
+      }));
+    });
+  }
+
   private async getActiveRenderPipelineConfig(): Promise<Record<
     string,
     unknown

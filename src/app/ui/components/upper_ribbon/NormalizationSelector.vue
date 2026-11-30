@@ -26,7 +26,7 @@
     aria-label="Signal processing"
   >
     <p
-      v-if="!signalEditable"
+      v-if="!signalEditable && !contactUnavailable"
       id="custom-signal-graph"
       class="small text-muted mb-0"
       role="status"
@@ -48,6 +48,7 @@
       {{ weightsAvailability?.reason }}
     </p>
 
+    <template v-if="!contactUnavailable">
     <div class="signal-row">
       <span id="signal-transform-label" class="signal-label">
         Displayed signal
@@ -192,6 +193,7 @@
         </button>
       </template>
     </p>
+    </template>
 
     <AdvancedSection
       dialog-id="sidebar-visualization"
@@ -201,7 +203,7 @@
     >
       <slot name="advanced-top" />
       <div class="signal-advanced-body">
-        <div class="base-row">
+        <div v-if="!contactUnavailable" class="base-row">
           <label for="normalization-post-log-base">Log base</label>
           <input
             id="normalization-post-log-base"
@@ -217,7 +219,7 @@
           />
         </div>
         <p
-          v-if="baseError"
+          v-if="baseError && !contactUnavailable"
           id="log-base-error"
           class="small text-danger mb-0"
           role="alert"
@@ -225,7 +227,7 @@
           {{ baseError }}
         </p>
 
-        <div class="base-row">
+        <div v-if="!contactUnavailable" class="base-row">
           <label for="scaling-across-zoom">Scaling across zoom</label>
           <select
             id="scaling-across-zoom"
@@ -246,7 +248,7 @@
             </option>
           </select>
         </div>
-        <slot name="excluded-bins" />
+        <slot v-if="!contactUnavailable" name="excluded-bins" />
         <div class="base-row">
           <button
             type="button"
@@ -256,6 +258,7 @@
             Rendering pipeline…
           </button>
           <button
+            v-if="!contactUnavailable"
             type="button"
             class="link-button text-danger"
             title="Log2, no scaling, no weights. Colors and thresholds are kept."
@@ -323,12 +326,12 @@ const props = defineProps<{
 }>();
 
 const matrixViewStore = useMatrixViewStore();
-const capabilities = computed(
-  () =>
-    props.mapManager?.networkManager.requestManager.sourceCapabilities[
-      matrixViewStore.activeVisualizationSource
-    ]
-);
+const capabilities = computed(() => {
+  const request = props.mapManager?.networkManager.requestManager;
+  const source = matrixViewStore.activeVisualizationSource;
+  request?.getNormalizationSourceRevision(source);
+  return request?.sourceCapabilities[source];
+});
 const contactUnavailable = computed(
   () => capabilities.value?.contactNormalization.state === "UNAVAILABLE"
 );

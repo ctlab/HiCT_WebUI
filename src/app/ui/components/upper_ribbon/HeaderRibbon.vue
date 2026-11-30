@@ -1224,7 +1224,7 @@ async function onSignalDisplayModeChanged(event: Event) {
 
   #search-container {
     flex: 0 1 200px;
-    min-width: 120px;
+    min-width: 11rem;
   }
 
   #search-input-group {
@@ -1238,7 +1238,7 @@ async function onSignalDisplayModeChanged(event: Event) {
   }
 
   #left-header-block:has(.sequence-scale-status) #search-container {
-    flex-basis: 120px;
+    flex-basis: 11rem;
   }
 
   .sequence-scale-status {

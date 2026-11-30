@@ -824,7 +824,7 @@
                   ? "Assembly"
                   : "Hi-C"
               }}:
-              <span class="file-chip-short">{{ shortFileLabel(openMapFilename, MAP_CHIP_LIMIT) }}</span>
+              <span class="file-chip-short">{{ shortFileLabel(openMapFilename, 15) }}</span>
               <span class="file-chip-full">{{ openMapFilename }}</span>
             </span>
             <span
@@ -839,7 +839,7 @@
               {{
                 secondaryApproximation ? "Secondary (estimated)" : "Secondary"
               }}:
-              <span class="file-chip-short">{{ shortFileLabel(secondaryMapFilename, MAP_CHIP_LIMIT) }}</span>
+              <span class="file-chip-short">{{ shortFileLabel(secondaryMapFilename, 11) }}</span>
               <span class="file-chip-full">{{ secondaryMapFilename }}</span>
             </span>
             <button
@@ -867,7 +867,7 @@
                   : "Link FASTA…"
               }}
               <template v-if="linkedFastaFilename">
-                <span class="file-chip-short">{{ linkedFastaFilename.split(/[\\/]/).pop() }}</span>
+                <span class="file-chip-short">{{ shortFileLabel(linkedFastaFilename, 13) }}</span>
                 <span class="file-chip-full">{{ linkedFastaFilename }}</span>
               </template>
             </button>
@@ -1703,7 +1703,6 @@ const {
   openMapFilename,
   secondaryMapFilename,
 } = storeToRefs(sessionStore);
-const MAP_CHIP_LIMIT = 28;
 const fastaLinking = ref(false);
 const agpLoading = ref(false);
 const juiceboxFastaPromptOpen = ref(false);
@@ -2460,9 +2459,12 @@ function renderMarkdown(markdown: string): string {
   }) as string;
 }
 
-function shortFileLabel(path: string, limit = 18): string {
+function shortFileLabel(path: string, limit = 15): string {
   const base = path.split(/[\\/]/).filter(Boolean).pop() ?? path;
-  return base.length > limit ? base.slice(0, limit - 1) + "…" : base;
+  if (base.length <= limit) return base;
+  const prefix = Math.ceil((limit - 1) / 2);
+  const suffix = limit - 1 - prefix;
+  return base.slice(0, prefix) + "…" + base.slice(-suffix);
 }
 
 function startLinkFastaForTool(tool: FastaDependentTool): void {
@@ -2985,6 +2987,15 @@ function onSelectionFASTARequest() {
   display: none;
 }
 
+@media (min-width: 1280px) {
+  #navbarSupportedContent,
+  #navbarSupportedContent > .navbar-nav,
+  .navbar-bar .file-chips,
+  .source-details {
+    flex-wrap: nowrap;
+  }
+}
+
 @media (max-width: 700px) {
   .navbar-bar {
     position: relative;
@@ -3113,7 +3124,7 @@ function onSelectionFASTARequest() {
 .file-chip {
   flex: 0 1 auto;
   min-width: 0;
-  max-width: 16rem;
+  max-width: 22ch;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

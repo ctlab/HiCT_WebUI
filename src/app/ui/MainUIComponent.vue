@@ -311,10 +311,16 @@
         Open a <code>.hict.hdf5</code>, <code>.mcool</code> or
         <code>.hic</code> map, try an example, or continue a saved session.
       </p>
+      <div v-if="availableSessionFilename" class="empty-workspace-actions">
+        <button type="button" class="btn btn-primary" :title="availableSessionFilename" @click="onAttached()">
+          Continue with {{ availableSessionFilename.split(/[\\/]/).pop() }}
+        </button>
+      </div>
       <div class="empty-workspace-actions">
         <button
           type="button"
-          class="btn btn-primary"
+          class="btn"
+          :class="availableSessionFilename ? 'btn-outline-secondary' : 'btn-primary'"
           @click="upperFrame?.openFile()"
         >
           <i class="bi bi-folder2-open me-1" aria-hidden="true"></i>Open map…
@@ -352,8 +358,9 @@
         >
           Open FASTA only…
         </button>
-        <span aria-hidden="true">·</span>
+        <span v-if="!availableSessionFilename" aria-hidden="true">·</span>
         <button
+          v-if="!availableSessionFilename"
           type="button"
           class="btn btn-link btn-sm p-0"
           @click="onAttached()"
@@ -532,6 +539,16 @@ const networkManager: NetworkManager = new NetworkManager(
   resolveApiBase(window.location, import.meta.env),
   undefined
 );
+const availableSessionFilename = ref("");
+watch(mapManager, (manager, _previous, onCleanup) => {
+  availableSessionFilename.value = "";
+  if (manager) return;
+  let current = true;
+  onCleanup(() => { current = false; });
+  void networkManager.requestManager.getSessionAvailability().then((status) => {
+    if (current) availableSessionFilename.value = status.filename ?? "";
+  }).catch(() => {});
+}, { immediate: true });
 // Opt-in automation access. Opening, editing and rendering use native handlers.
 if ((window as any).__HICT_BENCHMARK_ENABLED__) {
   (window as any).__hictBenchmark = {
@@ -2312,6 +2329,8 @@ function onFileSelected(newFilename: string, converted = false) {
 }
 
 .empty-workspace-actions .btn {
+  max-width: 100%;
+  overflow-wrap: anywhere;
   min-height: 36px;
   padding: 6px 14px;
   font-weight: 600;
