@@ -1808,12 +1808,6 @@ const primaryApproximation = computed(
     props.mapManager?.networkManager.requestManager.sourceCapabilities.PRIMARY
       ?.approximation
 );
-const secondaryApproximation = computed(
-  () =>
-    props.mapManager?.networkManager.requestManager.sourceCapabilities.SECONDARY
-      ?.approximation
-);
-
 const aboutElement = ref<HTMLElement | null>(null);
 const connectionElement = ref<HTMLElement | null>(null);
 useModalFocus(connectionElement, () => connectionOpen.value);

@@ -5,6 +5,7 @@ import {
   SetVisualizationOptionsRequest,
 } from "@/app/core/net/api/request";
 import { buildColorExpression } from "@/app/core/visualization/renderPipelineWizard";
+import { useLayersStore } from "@/app/stores/layersStore";
 import { useVisualizationOptionsStore } from "@/app/stores/visualizationOptionsStore";
 import { useMatrixViewStore } from "@/app/stores/matrixViewStore";
 import { modDotPlotLowerExpression } from "./modDotPlot";
@@ -18,6 +19,20 @@ export async function displaySequenceOverlay(
   preserveSecondaryStyle = false
 ): Promise<void> {
   const api = manager.networkManager.requestManager;
+  if (!status) {
+    const layers = useLayersStore();
+    const matchesKind = kind === "moddotplot" ? "MODDOTPLOT" : "DOTPLOT";
+    const layer = layers.usesRegisteredRenderer
+      ? layers.layers.find(candidate => candidate.kind === matchesKind && !candidate.error)
+      : undefined;
+    if (layer) {
+      const half = mode === "overlay" ? "FULL" : mode === "above" ? "UPPER" : "LOWER";
+      await api.manageSources({ path: "/sources/update", options: { id: layer.id, half } });
+      layers.update(layer.id, { half, visible: true, opacity: mode === "overlay" ? 0.65 : 1 });
+      await manager.viewAndLayersManager.refreshRegisteredLayers();
+      return;
+    }
+  }
   status ??= await api.getSecondarySourceStatus();
   if (!status.attached)
     throw new Error(

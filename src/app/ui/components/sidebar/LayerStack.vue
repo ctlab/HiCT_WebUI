@@ -68,7 +68,7 @@
           <input v-if="renaming === layer.id" ref="renameInputs" v-model="newName" aria-label="Name"
             maxlength="256" @click.stop @blur="finishRename" @keydown.enter.prevent="finishRename"
             @keydown.esc.stop="renaming = null" />
-          <b v-else :title="layer.displayName" @click.stop="nameClick(layer)">{{ layer.displayName }}
+          <b v-else :title="sourceTitle(layer)" @click.stop="nameClick(layer)">{{ layer.displayName }}
             <i v-if="layer.assembly" class="bi bi-pin-angle-fill anchor"
                title="Assembly layer: edits are made in this map and followed by the others"></i>
           </b>
@@ -394,9 +394,16 @@ async function remove(layer: DataLayer) {
 }
 function subline(layer: DataLayer) {
   if (!layer.visible) return "Hidden · no tiles are loaded";
-  return [layerKind(layer), layer.assembly ? "assembly" : null, layerPlacement(layer.half),
+  return [layerKind(layer), layer.capabilities?.approximation ? "Estimated" : null,
+    layer.assembly ? "assembly" : null, layerPlacement(layer.half),
     layer.opacity === 1 ? null : `${Math.round(layer.opacity * 100)}%`, stack.visualization[layer.id] && !layer.assembly ? "own colours" : null]
     .filter(Boolean).join(" · ");
+}
+function sourceTitle(layer: DataLayer) {
+  const approximation = layer.capabilities?.approximation;
+  return approximation
+    ? `${layer.displayName}\n${approximation.description}\nMethod: ${approximation.method}`
+    : layer.displayName;
 }
 function thumbnail(layer: SourceLayerResponse) {
   const color = layerSwatch(layer);
