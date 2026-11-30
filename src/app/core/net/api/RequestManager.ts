@@ -149,6 +149,7 @@ import {
   ProbeTrackPrecomputeCacheRequest,
   GetWorkerDiagnosticsRequest,
   GetNativeProcessingStatusRequest,
+  GetLauncherUpdateStatusRequest,
   GetServerStatisticsRequest,
   SetNativeProcessingEnabledRequest,
   GetRenderPipelineRequest,
@@ -180,6 +181,10 @@ import { ListDotplotResultsRequest, OpenDotplotResultRequest, ShowDotplotResultR
 import { useSessionStore } from "@/app/stores/sessionStore";
 import VisualizationOptions from "../../visualization/VisualizationOptions";
 import { extractErrorMessage } from "./errorMessage";
+import {
+  parseLauncherUpdateStatus,
+  type LauncherUpdateStatus,
+} from "./launcherUpdateStatus";
 
 export interface BackgroundJobOutput {
   displayName?: string;
@@ -2126,6 +2131,18 @@ class RequestManager {
       .get(`${host}/version`)
       .then((resp) => resp.data ?? { version: "unknown" })
       .catch(() => "unknown");
+  }
+
+  public async getLauncherUpdateStatus(): Promise<LauncherUpdateStatus | null> {
+    try {
+      const { data } = await this.sendRequest(new GetLauncherUpdateStatusRequest(), {
+        method: "GET",
+        timeout: 3000,
+      });
+      return parseLauncherUpdateStatus(data);
+    } catch {
+      return null;
+    }
   }
 
   public async getChangelog(): Promise<string> {

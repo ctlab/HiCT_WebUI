@@ -63,6 +63,7 @@ import {
   GetSecondarySourceStatusRequest,
   SetAssemblyInfoSourceRequest,
   GetWorkerDiagnosticsRequest,
+  GetLauncherUpdateStatusRequest,
   GetNativeProcessingStatusRequest,
   SetNativeProcessingEnabledRequest,
   GetRenderPipelineRequest,
@@ -359,6 +360,8 @@ abstract class HiCTAPIRequestDTO<
         );
       case entity instanceof GetWorkerDiagnosticsRequest:
         return new GetWorkerDiagnosticsRequestDTO(entity);
+      case entity instanceof GetLauncherUpdateStatusRequest:
+        return new GetLauncherUpdateStatusRequestDTO(entity as GetLauncherUpdateStatusRequest);
       case entity instanceof GetNativeProcessingStatusRequest:
         return new GetNativeProcessingStatusRequestDTO(entity);
       case entity instanceof SetNativeProcessingEnabledRequest:
@@ -473,6 +476,10 @@ abstract class HiCTAPIRequestDTO<
         return new GetNativeProcessingStatusRequestDTO(
           entity as GetNativeProcessingStatusRequest
         );
+      case "/update/status":
+        return new GetLauncherUpdateStatusRequestDTO(
+          entity as GetLauncherUpdateStatusRequest
+        );
       case "/native_processing/enabled":
         return new SetNativeProcessingEnabledRequestDTO(
           entity as SetNativeProcessingEnabledRequest
@@ -544,6 +551,12 @@ class GetWorkerDiagnosticsRequestDTO extends HiCTAPIRequestDTO<GetWorkerDiagnost
 }
 
 class GetNativeProcessingStatusRequestDTO extends HiCTAPIRequestDTO<GetNativeProcessingStatusRequest> {
+  toDTO(): Record<string, unknown> {
+    return {};
+  }
+}
+
+class GetLauncherUpdateStatusRequestDTO extends HiCTAPIRequestDTO<GetLauncherUpdateStatusRequest> {
   toDTO(): Record<string, unknown> {
     return {};
   }

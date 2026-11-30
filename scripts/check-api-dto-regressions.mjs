@@ -37,6 +37,11 @@ const requiredMappings = [
     dtoName: "MatrixExportInfoRequestDTO",
     requestPath: "/convert/export-info",
   },
+  {
+    className: "GetLauncherUpdateStatusRequest",
+    dtoName: "GetLauncherUpdateStatusRequestDTO",
+    requestPath: "/update/status",
+  },
 ];
 
 const failures = [];
@@ -108,6 +113,36 @@ function loadTypeScript(filename) {
 const { ContigDescriptorDTO, AssemblyInfoDTO, SimpleLinearGradientDTO, VisualizationOptionsDTO } = loadTypeScript(
   resolve(projectRoot, "src/app/core/net/dto/dto.ts")
 );
+const { parseLauncherUpdateStatus, claimLauncherUpdateNotice } = loadTypeScript(
+  resolve(projectRoot, "src/app/core/net/api/launcherUpdateStatus.ts")
+);
+const releaseStatus = {
+  current: "3.1.0",
+  available: "3.2.0",
+  channel: "stable",
+  checkedAt: "2026-11-30T09:00:00Z",
+};
+assert.deepEqual(parseLauncherUpdateStatus(releaseStatus), releaseStatus);
+assert.deepEqual(
+  parseLauncherUpdateStatus({ ...releaseStatus, available: null, channel: null, checkedAt: null }),
+  { ...releaseStatus, available: null, channel: null, checkedAt: null }
+);
+for (const invalid of [null, {}, { ...releaseStatus, available: "3.1.0" },
+  { ...releaseStatus, available: "../package" }, { ...releaseStatus, checkedAt: "unknown" }]) {
+  assert.equal(parseLauncherUpdateStatus(invalid), null);
+}
+const storage = new Map();
+const store = () => ({
+  getItem: (key) => storage.get(key),
+  setItem: (key, value) => storage.set(key, value),
+});
+assert.equal(claimLauncherUpdateNotice("3.2.0", new Set(), store), true);
+assert.equal(claimLauncherUpdateNotice("3.3.0", new Set(), store), true);
+assert.equal(claimLauncherUpdateNotice("3.2.0", new Set(), store), false);
+const seen = new Set();
+const denied = () => { throw new Error("Storage is unavailable"); };
+assert.equal(claimLauncherUpdateNotice("3.2.0", seen, denied), true);
+assert.equal(claimLauncherUpdateNotice("3.2.0", seen, denied), false);
 const endpointPayload = {
   startColorRGBAString: "rgba(255,255,255,0.0)",
   endColorRGBAString: "rgba(255,0,0,1.0)",

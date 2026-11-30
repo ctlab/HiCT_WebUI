@@ -1327,6 +1327,9 @@
           <div><strong>Backend:</strong> {{ backendVersion }}</div>
           <div><strong>WebUI revision:</strong> {{ webuiCommit }}</div>
         </div>
+        <p v-if="availableUpdate" class="about-note" role="status">
+          HiCT {{ availableUpdate }} is available. Install it from the Launcher.
+        </p>
         <label class="form-check-label d-block mb-3">
           <input
             type="checkbox"
@@ -1641,6 +1644,7 @@ import type {
   FastaLinkResponse,
 } from "@/app/core/net/api/response";
 import type { NativeProcessingStatusResponse } from "@/app/core/net/api/RequestManager";
+import { claimLauncherUpdateNotice } from "@/app/core/net/api/launcherUpdateStatus";
 import {
   licenseText,
   projectAttribution,
@@ -1674,6 +1678,10 @@ const gatewayAddress: Ref<string> = ref(
   resolveApiBase(window.location, import.meta.env)
 );
 const aboutOpen = ref(false);
+const availableUpdate = ref<string | null>(null);
+const announcedUpdates = new Set<string>();
+let updateStatusTimer: number | undefined;
+let updateStatusGeneration = 0;
 const osdSettingsOpen = ref(false);
 const guideOpen = ref(false);
 const connectionOpen = ref(false);
@@ -2420,6 +2428,7 @@ function openAbout(): void {
   backendVersion.value = "loading...";
   backendRevision.value = "";
   loadChangelog();
+  void refreshLauncherUpdateStatus();
   props.networkManager.requestManager
     .getBackendVersion()
     .then((v) => {
@@ -2432,6 +2441,27 @@ function openAbout(): void {
       }
     })
     .catch(() => (backendVersion.value = "unknown"));
+}
+
+async function refreshLauncherUpdateStatus(): Promise<void> {
+  window.clearTimeout(updateStatusTimer);
+  const generation = ++updateStatusGeneration;
+  const host = props.networkManager.host;
+  const status = await props.networkManager.requestManager.getLauncherUpdateStatus();
+  if (generation !== updateStatusGeneration || host !== props.networkManager.host)
+    return;
+  availableUpdate.value = status?.available ?? null;
+  if (
+    availableUpdate.value &&
+    claimLauncherUpdateNotice(availableUpdate.value, announcedUpdates, () => window.localStorage)
+  ) {
+    toast.message(`HiCT ${availableUpdate.value} is available.`, {
+      description: "Install it from the Launcher window when convenient.",
+    });
+  }
+  if (status !== null) {
+    updateStatusTimer = window.setTimeout(refreshLauncherUpdateStatus, 60_000);
+  }
 }
 
 function loadChangelog(): void {
@@ -2516,6 +2546,8 @@ function onGatewayChanged(): void {
     emit("attached", address);
   } else {
     props.networkManager.onHostChanged(address);
+    availableUpdate.value = null;
+    void refreshLauncherUpdateStatus();
     toast.success("Server connection updated");
   }
 }
@@ -2820,9 +2852,12 @@ onMounted(() => {
   window.addEventListener("hict:link-fasta-for-export", linkFastaForExport);
   void refreshNativeProcessingStatus();
   void refreshConversionToolchainStatus();
+  void refreshLauncherUpdateStatus();
 });
 
 onBeforeUnmount(() => {
+  ++updateStatusGeneration;
+  window.clearTimeout(updateStatusTimer);
   window.removeEventListener("keydown", fileShortcut);
   window.removeEventListener("hict:link-fasta-for-export", linkFastaForExport);
   window.removeEventListener(

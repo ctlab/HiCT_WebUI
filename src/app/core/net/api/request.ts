@@ -76,6 +76,10 @@ interface HiCTAPIRequest {
   requestPath: string;
 }
 
+export class GetLauncherUpdateStatusRequest implements HiCTAPIRequest {
+  readonly requestPath = "/update/status";
+}
+
 export type RemoteBlastRetrievalSettings = SequenceSearchSettings & {
   remoteRequestId: string;
   searchTarget: "NCBI_REMOTE";
