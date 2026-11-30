@@ -333,9 +333,10 @@ class SimpleLinearGradientDTO extends InboundDTO<SimpleLinearGradient> {
   }
 
   public static fromEntity(e: SimpleLinearGradient) {
+    const rgba = ({ R, G, B, A }: ColorTranslator) => `rgba(${R},${G},${B},${A})`;
     return new SimpleLinearGradientDTO({
-      startColorRGBAString: e.startColorRGBA.RGBA,
-      endColorRGBAString: e.endColorRGBA.RGBA,
+      startColorRGBAString: rgba(e.startColorRGBA),
+      endColorRGBAString: rgba(e.endColorRGBA),
       minSignal: e.minSignal,
       maxSignal: e.maxSignal,
       ...(e.curve ? { curve: e.curve } : {}),

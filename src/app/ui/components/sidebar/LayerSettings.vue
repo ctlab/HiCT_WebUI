@@ -95,7 +95,7 @@ const sequence = computed(() => props.layer.kind === "DOTPLOT" || props.layer.ki
 const percent = computed(() => Math.round(props.layer.opacity * 100));
 const options = computed(() => stack.visualization[props.layer.id]);
 const paletteColors: Record<string, [string, string]> = {
-  Viridis: ["#440154", "#fde725"], Red: ["#ffffff00", "#a70327"], Blue: ["#ffffff00", "#2563eb"],
+  Viridis: ["#44015400", "#fde725"], Red: ["#ffffff00", "#a70327"], Blue: ["#ffffff00", "#2563eb"],
 };
 const gradient = computed(() => palette.value === "Viridis"
   ? "linear-gradient(90deg,#440154,#3b528b,#21918c,#5ec962,#fde725)"
@@ -132,9 +132,9 @@ async function apply() {
   if (logBase.value === 1 || logBase.value < 0) return;
   const previous = options.value;
   const [start, end] = paletteColors[palette.value];
+  const curve = previous?.colormap instanceof SimpleLinearGradient ? previous.colormap : undefined;
   const gradient = new SimpleLinearGradient(new ColorTranslator(start), new ColorTranslator(end), lower.value, upper.value,
-    previous?.colormap instanceof SimpleLinearGradient ? previous.colormap.gamma : 1,
-    undefined, undefined, palette.value === "Viridis" ? "viridis" : undefined);
+    curve?.gamma, curve?.curve, curve?.curveMode, palette.value === "Viridis" ? "viridis" : undefined);
   try {
     await props.manager.viewAndLayersManager.setLayerVisualization(props.layer.id,
       new VisualizationOptions(sequence.value ? 0 : logBase.value, previous?.postLogBase ?? 0,
