@@ -7,5 +7,10 @@ export const useDotplotResultsStore = defineStore("dotplotResults", () => {
   const dialogOpen = ref(false);
   const showOutlines = ref(localStorage.getItem(outlinesKey) !== "false");
   watch(showOutlines, (value) => localStorage.setItem(outlinesKey, String(value)));
-  return { dialogOpen, showOutlines };
+  const layerOutlines = ref<Record<string, boolean>>({});
+  function outlinesFor(key: string): boolean { return layerOutlines.value[key] ?? showOutlines.value; }
+  function setLayerOutlines(key: string, value: boolean): void {
+    layerOutlines.value = { ...layerOutlines.value, [key]: value };
+  }
+  return { dialogOpen, showOutlines, layerOutlines, outlinesFor, setLayerOutlines };
 });

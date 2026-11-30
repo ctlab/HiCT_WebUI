@@ -93,7 +93,7 @@
                   <button class="dropdown-item" @click="fileLayerAction('processed')">From processed data…</button>
                   <hr class="dropdown-divider">
                   <h6 class="dropdown-header">Dotplot results for this map</h6>
-                  <button v-for="item in fileDotplots" :key="item.id" class="dropdown-item" @click="fileLayerAction(item.file)">
+                  <button v-for="item in fileDotplots" :key="item.id" class="dropdown-item" @click="fileLayerAction(item.id)">
                     {{ item.name }} <span v-if="layerStack.layers.some(layer => layer.path === item.file)" class="small text-muted ms-2">in layers</span>
                   </button>
                   <button class="dropdown-item" @click="fileLayerAction('dotplot')">Open dotplot file…</button>

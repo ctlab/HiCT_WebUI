@@ -189,6 +189,7 @@ import {
 
 export interface BackgroundJobOutput {
   displayName?: string;
+  resultSetId?: string;
   displayMode?: "overlay" | "below" | "above" | "none" | null;
   mapFilename?: string | null;
   filename: string;
@@ -290,6 +291,7 @@ export type SourceLayerResponse = {
   capabilities?: ReturnType<typeof parseSourceCapabilities>;
   compatibility?: SecondarySourceCompatibility;
   comparison?: { a: string; b: string; mode: LayerComparisonMode };
+  resultSetId?: string;
   error?: string;
 };
 
@@ -566,8 +568,10 @@ export type DotplotResult = {
   shown: boolean;
   displayMode: DotplotDisplayMode;
   regions: DotplotRegion[];
+  layerId?: string | null;
 };
 export type DotplotResultMutation = Pick<DotplotResult, "id" | "kind" | "shown" | "displayMode"> & {
+  layer?: SourceLayerResponse | null;
   secondarySource?: SecondarySourceStatusResponse;
 };
 

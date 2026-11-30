@@ -1027,6 +1027,17 @@ for (const [name, action, args, expected] of [
   assert.equal(request.requestPath, `/sequence/overlays/${action}`);
   assert.deepEqual(retrievalDtos.HiCTAPIRequestDTO.toDTOClass(request).toDTO(), expected);
 }
+const resultLayer = {
+  id: "overlay-layer", kind: "MODDOTPLOT", path: "processed/result.hict.hdf5", displayName: "Result",
+  half: "LOWER", assembly: false, version: 1, resultSetId: "set-1",
+};
+sequenceAdapter.sendRequest = async (request) => {
+  assert.equal(request.requestPath, "/sequence/overlays/show");
+  const { shown } = retrievalDtos.HiCTAPIRequestDTO.toDTOClass(request).toDTO();
+  return { data: { id: "set-1", kind: "moddotplot", shown, displayMode: "below", layer: shown ? resultLayer : null } };
+};
+assert.deepEqual((await sequenceAdapter.showDotplotResult("set-1", true)).layer, resultLayer);
+assert.equal((await sequenceAdapter.showDotplotResult("set-1", false)).layer, null);
 for (const kind of ["dotplot", "moddotplot"]) {
   for (const action of ["estimate", "jobs"]) {
     const request = new retrievalRequests.SequenceOverlayRequest(kind, action, overlayOptions);

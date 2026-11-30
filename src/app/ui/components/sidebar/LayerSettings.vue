@@ -35,7 +35,7 @@
             <option>Red</option><option>Blue</option>
           </select>
         </label>
-        <label class="layer-field">Region outlines <input v-model="dotplots.showOutlines" class="form-check-input" type="checkbox" /></label>
+        <label class="layer-field">Region outlines <input v-model="showOutlines" class="form-check-input" type="checkbox" /></label>
       </template>
       <template v-else-if="layer.kind === 'HIC'">
         <label class="layer-field">Normalization
@@ -87,6 +87,11 @@ import { layerHalves, layerKind, layerSwatch } from "./layerLabels";
 const props = defineProps<{ layer: DataLayer; manager: ContactMapManager }>();
 const stack = useLayersStore();
 const dotplots = useDotplotResultsStore();
+const outlineKey = computed(() => props.layer.resultSetId ?? props.layer.id);
+const showOutlines = computed({
+  get: () => dotplots.outlinesFor(outlineKey.value),
+  set: (value: boolean) => dotplots.setLayerOutlines(outlineKey.value, value),
+});
 const lower = ref(0), upper = ref(1), logBase = ref(0);
 const weights = ref<"file" | "none">("none");
 const signalMode = ref<SignalDisplayMode>("OBSERVED");

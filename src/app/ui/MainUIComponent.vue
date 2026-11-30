@@ -399,7 +399,7 @@ import {
   settleConfirmation,
 } from "./confirmAction";
 import type { JobOpenRequest } from "@/app/stores/backgroundJobsUiStore";
-import { displaySequenceOverlay } from "@/app/core/sequence/displaySequenceOverlay";
+import { applyDotplotResult } from "@/app/core/sequence/dotplotResults";
 import { copyText } from "@/app/core/mapmanagers/contextMenuActions";
 import { failureDetails, reportFailure } from "@/app/ui/reportFailure";
 import { rememberedExcludedBinsPolicy } from "@/app/core/visualization/excludedBinsMemory";
@@ -1235,15 +1235,10 @@ async function openJobResult({
         output.action === "attach_identity" ||
         output.action === "attach_dotplot"
       ) {
-        const status = await requests.openSecondarySource(output.filename);
-        await displaySequenceOverlay(
-          manager,
-          output.displayMode === "overlay" || output.displayMode === "above"
-            ? output.displayMode
-            : "below",
-          output.action === "attach_identity" ? "moddotplot" : "dotplot",
-          status
-        );
+        const result = output.resultSetId
+          ? await requests.showDotplotResult(output.resultSetId, true)
+          : await requests.openDotplotResult(output.filename);
+        await applyDotplotResult(manager, result);
       }
     }
   } catch (failure) {

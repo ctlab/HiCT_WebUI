@@ -400,33 +400,6 @@
               are separate 1D layers.
             </p>
           </div>
-          <div
-            v-if="pendingCompatibility"
-            class="alert alert-warning"
-            role="alert"
-          >
-            <strong>Review overlay compatibility</strong>
-            <ul>
-              <li
-                v-for="warning in pendingCompatibility.warnings"
-                :key="warning"
-              >
-                {{ warning }}
-              </li>
-            </ul>
-            <p>
-              The current secondary layer is retained until you confirm. Missing
-              areas may show only the background.
-            </p>
-            <button
-              type="button"
-              class="btn btn-outline-warning"
-              :disabled="busy"
-              @click="displaySavedResult(true)"
-            >
-              Attach despite differences
-            </button>
-          </div>
           <div v-if="job && !delivered" class="mt-3" role="status" aria-live="polite">
             <span
               v-if="busy"
@@ -474,8 +447,7 @@
             v-if="
               job?.status === 'finished' &&
               job.outputFile &&
-              !delivered &&
-              !pendingCompatibility
+              !delivered
             "
             type="button"
             class="btn btn-outline-primary"
@@ -526,12 +498,10 @@ import {
   type SequenceAnalysisJob,
   type SequenceAnalysisEstimate,
 } from "@/app/core/net/api/SequenceAnalysisRequest";
-import type { SecondarySourceStatusResponse } from "@/app/core/net/api/RequestManager";
 import { SequenceOverlayRequest, type SequenceOverlayOptions } from "@/app/core/net/api/request";
 import { formatEstimateBytes } from "@/app/core/sequence/formatEstimateBytes";
 import { dotplotResolutionLevels } from "@/app/core/sequence/generationDefaults";
-import { displaySequenceOverlay } from "@/app/core/sequence/displaySequenceOverlay";
-import { saveDotplotResult } from "@/app/core/sequence/dotplotResults";
+import { applyDotplotResult, saveDotplotResult } from "@/app/core/sequence/dotplotResults";
 import { useDotplotResultsStore } from "@/app/stores/dotplotResultsStore";
 import { useEscDismissableDialog } from "@/app/ui/escapeDialogRegistry";
 import { useNotificationCenterStore } from "@/app/stores/notificationCenterStore";
@@ -818,9 +788,9 @@ async function saveResult(): Promise<void> {
 }
 const delivered = ref(false);
 const resultDisplayText = computed(() => ({
-  below: "is shown below the diagonal",
-  above: "is shown above the diagonal",
-  overlay: "is shown over the map",
+  below: "is in Layers",
+  above: "is in Layers",
+  overlay: "is in Layers",
   none: "is saved",
 }[displayMode.value]));
 function deferResult(): void {
@@ -840,7 +810,6 @@ function deferResult(): void {
   );
 }
 const displaying = ref(false);
-const pendingCompatibility = ref<SecondarySourceStatusResponse | null>(null);
 const busy = computed(
   () =>
     findingFittingSizes.value ||
@@ -879,7 +848,6 @@ async function start() {
   if (generateDisabledReason.value) return;
   submitting.value = true;
   error.value = "";
-  pendingCompatibility.value = null;
   openingResult = false;
   delivered.value = false;
   session = api.history.applied?.session;
@@ -951,7 +919,7 @@ async function poll() {
   }
   if (!disposed) timer = window.setTimeout(poll, 1000);
 }
-async function displaySavedResult(allowMismatch = false) {
+async function displaySavedResult() {
   const current = job.value;
   if (displaying.value || !current?.outputFile || current.status !== "finished")
     return;
@@ -964,29 +932,10 @@ async function displaySavedResult(allowMismatch = false) {
           "The active map session changed. Open the original map before attaching this saved overlay."
         );
       }
-      const response = await api.openSecondarySource(
-        current.outputFile,
-        allowMismatch
-      );
-      if (response.requiresConfirmation) {
-        pendingCompatibility.value = response;
-        if (disposed)
-          notifications.add(
-            "warning",
-            "The overlay is saved but needs compatibility review. Open its result from Jobs on the original map."
-          );
-        return;
-      }
-      pendingCompatibility.value = null;
-      // Attachment starts a new history session. A later display retry must use it.
-      session = api.history.applied?.session;
-      await displaySequenceOverlay(
-        props.mapManager,
-        displayMode.value,
-        kind,
-        response,
-        identity.value
-      );
+      const result = current.resultSet
+        ? await api.showDotplotResult(current.resultSet.id, true)
+        : await api.openDotplotResult(current.outputFile);
+      await applyDotplotResult(props.mapManager, result);
     }
     try {
       await api.sendRequest(new SequenceAnalysisRequest("/sequence/cleanup"));

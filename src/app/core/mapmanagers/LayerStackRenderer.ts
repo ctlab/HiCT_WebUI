@@ -38,6 +38,10 @@ export class LayerStackRenderer {
     return id ? this.rendered.get(id)?.layer : undefined;
   }
 
+  public pixelResolutionFor(id: string, bpResolution: number): number | undefined {
+    return this.resolutionSets.get(id)?.resolutionToPixelResolution.get(bpResolution);
+  }
+
   public dispose() {
     for (const id of this.rendered.keys()) this.remove(id);
     this.resolutionSets.clear();

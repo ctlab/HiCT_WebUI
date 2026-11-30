@@ -410,11 +410,12 @@ class HiCViewAndLayersManager {
     rows: { start: number; end: number };
     columns: { start: number; end: number };
     finest: number;
-  }): void {
+  }, layerId?: string): void {
     if (this.activeAxisScopes.row.kind !== "all" || this.activeAxisScopes.column.kind !== "all") {
       this.setAxisScopes({ kind: "all", label: "All rows" }, { kind: "all", label: "All columns" });
     }
-    const resolution = this.getPixelResolutionForBpResolution(region.finest);
+    const resolution = (layerId ? this.layerStack?.pixelResolutionFor(layerId, region.finest) : undefined)
+      ?? this.getPixelResolutionForBpResolution(region.finest);
     this.restoreViewPosition({
       resolution,
       centerBp: [(region.columns.start + region.columns.end) / 2, (region.rows.start + region.rows.end) / 2],
@@ -2500,6 +2501,11 @@ class HiCViewAndLayersManager {
       min: Math.min(...ranges.map(range => range.min!)),
       max: Math.max(...ranges.map(range => range.max!)),
     };
+  }
+
+  public getDisplayedLayerResolution(id: string): number | undefined {
+    const layer = this.layerStack?.layerFor(id);
+    return layer?.getVisible() ? layer.get("bpResolution") : undefined;
   }
 
   public setBordersAndLabelsVisible(visible: boolean): void {

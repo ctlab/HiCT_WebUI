@@ -12,9 +12,9 @@
         <hr class="dropdown-divider">
         <h6 class="dropdown-header">Dotplot results for this map</h6>
         <button v-for="item in results" :key="item.id" class="dropdown-item"
-          @click="addResult(item.outputFile)">
-          {{ item.title }}
-          <span v-if="hasPath(item.outputFile)" class="small text-muted ms-2">in layers</span>
+          @click="addResult(item.id)">
+          {{ item.name || item.settingsSummary }}
+          <span v-if="item.layerId" class="small text-muted ms-2">in layers</span>
         </button>
         <button class="dropdown-item" @click="chooseFile('dotplot')">Open dotplot file…</button>
         <hr class="dropdown-divider">
@@ -119,6 +119,7 @@
     @dismissed="convertFile = null" @open-map="converted" />
   <LayerProperties v-if="editor" :key="editor.id" :layer="editor" :assembly-name="stack.assembly?.displayName"
     @preview="preview" @cancel="cancelProperties" @save="saveProperties" @remove="removeFromProperties" />
+  <CompareLayers v-if="comparisonOpen" :api="api" @close="comparisonOpen = false" @added="comparisonAdded" />
 </template>
 
 <script setup lang="ts">
@@ -134,7 +135,9 @@ import { reportFailure } from "@/app/ui/reportFailure";
 import UniversalFileSelector from "../upper_ribbon/UniversalFileSelector.vue";
 import CoolerConverter from "../upper_ribbon/CoolerConverter.vue";
 import LayerProperties from "./LayerProperties.vue";
+import CompareLayers from "./CompareLayers.vue";
 import { layerKind, layerPlacement, layerSwatch } from "./layerLabels";
+import { applyDotplotResult } from "@/app/core/sequence/dotplotResults";
 
 const props = defineProps<{ manager: ContactMapManager; bordersExpanded: boolean; bordersVisible: boolean }>();
 const emit = defineEmits<{ (e: "toggleBorders"): void; (e: "toggleBorderVisibility"): void; (e: "select"): void }>();
@@ -143,7 +146,7 @@ const api = computed(() => props.manager.networkManager.requestManager);
 const root = ref<HTMLElement>();
 const list = ref<HTMLElement>();
 const addOpen = ref(false);
-const results = ref<Array<{id: string; title: string; outputFile: string}>>([]);
+const results = ref<DotplotResult[]>([]);
 const picker = ref<"contact" | "processed" | "dotplot" | null>(null);
 const convertFile = ref<string | null>(null);
 const opening = ref("");
@@ -154,6 +157,7 @@ const renaming = ref<string | null>(null);
 const renameInputs = ref<HTMLInputElement[]>([]);
 const newName = ref("");
 const editor = ref<DataLayer>();
+const comparisonOpen = ref(false);
 const contextActions = ref<{x: number; y: number}>();
 const assemblyTooltip = "The assembly layer cannot be removed. Make another map the assembly layer first, or close the map.";
 const visibleCount = computed(() => stack.layers.filter(layer => layer.visible && !layer.error).length);
@@ -165,7 +169,6 @@ watch(() => stack.layers.length, (count) => {
   if (count) stack.enabled = true;
 }, { immediate: true });
 
-function hasPath(path: string) { return stack.layers.some(layer => layer.path === path); }
 function openPanel() { list.value?.focus(); }
 defineExpose({ openPanel, toggleAdd: () => toggleAdd() });
 
@@ -173,9 +176,7 @@ async function toggleAdd() {
   addOpen.value = !addOpen.value;
   if (!addOpen.value) return;
   try {
-    results.value = (await api.value.listDotplotResults()).map((result: DotplotResult) => ({
-      id: result.id, title: result.name || result.settingsSummary, outputFile: result.file,
-    }));
+    results.value = await api.value.listDotplotResults();
   } catch { results.value = []; }
 }
 function chooseFile(kind: typeof picker.value) { picker.value = kind; addOpen.value = false; }
@@ -196,13 +197,17 @@ function generate(kind: string) {
 }
 function compare() {
   addOpen.value = false;
-  window.dispatchEvent(new Event("hict:compare-layers"));
+  comparisonOpen.value = true;
 }
-function addResult(path: string) {
+async function comparisonAdded(id: string) {
+  comparisonOpen.value = false;
+  await props.manager.viewAndLayersManager.refreshRegisteredLayers();
+  select(id);
+}
+async function addResult(id: string) {
   addOpen.value = false;
-  const found = stack.layers.find(layer => layer.path === path);
-  if (found) { stack.update(found.id, { visible: true }); select(found.id); }
-  else void attach(path);
+  try { await applyDotplotResult(props.manager, await api.value.showDotplotResult(id, true)); }
+  catch (error) { reportFailure("Add dotplot layer", error); }
 }
 function select(id: string) {
   stack.select(id);

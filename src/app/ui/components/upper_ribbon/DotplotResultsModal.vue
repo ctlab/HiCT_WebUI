@@ -25,13 +25,14 @@
                 <i class="bi bi-grid-3x3" aria-hidden="true"></i>
                 <strong>{{ result.name }}</strong>
                 <span class="results-muted">{{ result.regions.length }} {{ result.regions.length === 1 ? 'region' : 'regions' }} · {{ sizes(result.resolutions) }} · {{ formatEstimateBytes(result.sizeBytes) }}</span>
-                <label class="visibility-switch ms-auto">
-                  <input type="checkbox" class="form-check-input" role="switch" :checked="result.shown"
-                    :aria-label="`Show ${result.name}`" :disabled="busy" @change="toggle(result, $event)" />
-                  {{ result.shown ? shownText[result.displayMode] : 'Hidden' }}
-                </label>
+                <span class="result-layer-actions ms-auto">
+                  <span v-if="result.layerId" class="result-in-layers"><i class="bi bi-layers" aria-hidden="true"></i> In layers</span>
+                  <button type="button" class="btn btn-sm result-button" :disabled="busy" @click="showLayer(result)">
+                    <i v-if="!result.layerId" class="bi bi-plus-lg" aria-hidden="true"></i>
+                    {{ result.layerId ? 'Show layer' : 'Add as layer' }}
+                  </button>
+                </span>
               </header>
-              <template v-if="result.shown">
                 <div class="result-file">
                   <i class="bi bi-file-earmark" aria-hidden="true"></i>
                   <code :title="result.file">{{ result.file }}</code>
@@ -49,7 +50,7 @@
                         <td>{{ sameBounds(region) ? 'same' : describeBounds(region.columns) }}</td>
                         <td>{{ sizes(region.levels) }}</td>
                         <td>{{ formatDate(region.addedAt) }}</td>
-                        <td><button type="button" class="btn btn-sm result-button" :disabled="busy || !hasArea(region)" @click="goTo(region)">Go to</button></td>
+                        <td><button type="button" class="btn btn-sm result-button" :disabled="busy || !hasArea(region)" @click="goTo(result, region)">Go to</button></td>
                       </tr>
                     </tbody>
                   </table>
@@ -58,16 +59,15 @@
                   <button type="button" class="btn btn-sm result-button" :disabled="busy" @click="save(result)">
                     <i class="bi bi-download" aria-hidden="true"></i> Save a copy…
                   </button>
-                  <label class="btn btn-sm result-button mb-0">
-                    <input v-model="settings.showOutlines" type="checkbox" class="form-check-input me-1" /> Show region outlines
+                  <label v-if="result.layerId" class="btn btn-sm result-button mb-0">
+                    <input :checked="settings.outlinesFor(result.id)" type="checkbox" class="form-check-input me-1"
+                      @change="toggleOutlines(result, $event)" /> Show region outlines
                   </label>
                   <button type="button" class="btn btn-sm btn-outline-danger ms-auto" :disabled="busy" @click="confirmation = result">
                     <i class="bi bi-trash" aria-hidden="true"></i> Delete…
                   </button>
                 </div>
-              </template>
             </article>
-            <div v-if="results.length" class="results-muted">One result set is shown at a time. Turning one on hides the others.</div>
           </div>
           <div class="modal-footer">
             <button type="button" class="btn btn-outline-secondary me-auto" :disabled="busy" @click="picker = true">
@@ -98,6 +98,7 @@ import { formatEstimateBytes } from "@/app/core/sequence/formatEstimateBytes";
 import { applyDotplotResult, formatDotplotSizes, saveDotplotResult } from "@/app/core/sequence/dotplotResults";
 import { useSessionStore } from "@/app/stores/sessionStore";
 import { useDotplotResultsStore } from "@/app/stores/dotplotResultsStore";
+import { useLayersStore } from "@/app/stores/layersStore";
 import { useEscDismissableDialog } from "@/app/ui/escapeDialogRegistry";
 import { useModalFocus } from "@/app/ui/modalFocus";
 import ConfirmActionDialog from "@/app/ui/components/common/ConfirmActionDialog.vue";
@@ -107,6 +108,7 @@ const props = defineProps<{ mapManager: ContactMapManager }>();
 const emit = defineEmits<{ (event: "dismissed"): void }>();
 const session = useSessionStore();
 const settings = useDotplotResultsStore();
+const layers = useLayersStore();
 const api = props.mapManager.networkManager.requestManager;
 const dialog = ref<HTMLElement | null>(null);
 const results = ref<DotplotResult[]>([]);
@@ -117,7 +119,6 @@ useModalFocus(dialog, () => !picker.value && !confirmation.value);
 const error = ref("");
 const mismatchHeading = "This dotplot file belongs to a different map.";
 const mismatch = computed(() => error.value.startsWith(mismatchHeading));
-const shownText = { overlay: "Shown over the map", above: "Shown above diagonal", below: "Shown below diagonal" };
 const sizes = (levels: number[]) => formatDotplotSizes(levels, formatLength);
 const isDotplotFilename = (filename: string) => filename.toLowerCase().endsWith(".hict.hdf5");
 
@@ -158,13 +159,16 @@ async function refresh(): Promise<void> {
   results.value = await api.listDotplotResults();
 }
 
-function toggle(result: DotplotResult, event: Event): void {
-  const shown = (event.target as HTMLInputElement).checked;
-  (event.target as HTMLInputElement).checked = result.shown;
+function showLayer(result: DotplotResult): void {
   void run(async () => {
-    await applyDotplotResult(props.mapManager, await api.showDotplotResult(result.id, shown));
-    await refresh();
+    await applyDotplotResult(props.mapManager, await api.showDotplotResult(result.id, true));
+    emit("dismissed");
+    window.dispatchEvent(new Event("hict:show-map-layers"));
   });
+}
+
+function toggleOutlines(result: DotplotResult, event: Event): void {
+  settings.setLayerOutlines(result.id, (event.target as HTMLInputElement).checked);
 }
 
 function open(filename: string): void {
@@ -193,9 +197,15 @@ function copyPath(path: string): void {
   void run(() => navigator.clipboard.writeText(path));
 }
 
-function goTo(region: DotplotRegion): void {
-  props.mapManager.viewAndLayersManager.goToDotplotRegion(region);
-  emit("dismissed");
+function goTo(result: DotplotResult, region: DotplotRegion): void {
+  void run(async () => {
+    if (!result.layerId || !layers.layers.find(layer => layer.id === result.layerId)?.visible) {
+      await applyDotplotResult(props.mapManager, await api.showDotplotResult(result.id, true));
+    }
+    const layer = layers.layers.find(layer => layer.resultSetId === result.id);
+    props.mapManager.viewAndLayersManager.goToDotplotRegion(region, layer?.id ?? result.layerId ?? undefined);
+    emit("dismissed");
+  });
 }
 
 useEscDismissableDialog({ priority: 1100, isOpen: () => true,
@@ -210,11 +220,8 @@ onMounted(() => void run(refresh));
 .result-set { border: 1px solid #eaecf0; border-radius: 8px; overflow: hidden; }
 .result-header, .result-file, .result-actions { display: flex; align-items: center; gap: 8px; padding: 10px 12px; flex-wrap: wrap; }
 .result-header { background: #f9fafb; border-bottom: 1px solid #eaecf0; font-size: 14px; }
-.visibility-switch { display: flex; align-items: center; gap: 6px; font-size: 13px; white-space: nowrap; }
-.visibility-switch .form-check-input { width: 30px; height: 16px; margin: 0; border-radius: 8px; background: #d0d5dd; border: 0; position: relative; }
-.visibility-switch .form-check-input:checked { background: var(--bs-primary); }
-.visibility-switch .form-check-input::after { content: ""; position: absolute; width: 12px; height: 12px; border-radius: 50%; background: white; top: 2px; left: 2px; }
-.visibility-switch .form-check-input:checked::after { left: 16px; }
+.result-layer-actions { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.result-in-layers { padding: 2px 8px; border-radius: 7px; background: #e9f1ff; color: #175cd3; font-size: 12px; }
 .result-file { color: #475467; flex-wrap: nowrap; padding-block: 6px; border-bottom: 1px solid #f2f4f7; }
 .result-file code { background: #f2f4f7; color: #344054; border-radius: 4px; padding: 1px 6px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .result-regions { width: 100%; font-size: 12.5px; font-variant-numeric: tabular-nums; }
