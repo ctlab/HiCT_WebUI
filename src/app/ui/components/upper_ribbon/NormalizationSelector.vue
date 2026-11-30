@@ -328,7 +328,7 @@ const props = defineProps<{
 const matrixViewStore = useMatrixViewStore();
 const capabilities = computed(() => {
   const request = props.mapManager?.networkManager.requestManager;
-  const source = matrixViewStore.activeVisualizationSource;
+  const source = matrixViewStore.selectedLegacySource;
   request?.getNormalizationSourceRevision(source);
   return request?.sourceCapabilities[source];
 });
@@ -340,7 +340,7 @@ const weightsAvailability = computed(() =>
     capabilities.value,
     capabilities.value
       ? props.mapManager?.viewAndLayersManager.getNativeResolutionDescriptor(
-          matrixViewStore.activeVisualizationSource
+          matrixViewStore.selectedLegacySource
         ).bpResolution
       : undefined
   )
@@ -475,7 +475,7 @@ function resetAttributes(): void {
   emit("apply");
 }
 
-const activeSource = computed(() => matrixViewStore.activeVisualizationSource);
+const activeSource = computed(() => matrixViewStore.selectedLegacySource);
 const requests = () => props.mapManager?.networkManager.requestManager;
 const normalizationSelect = ref<HTMLSelectElement>();
 const preparations = reactive<

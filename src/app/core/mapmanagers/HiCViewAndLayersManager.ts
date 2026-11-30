@@ -49,7 +49,11 @@ import Style from "ol/style/Style";
 import TileGrid from "ol/tilegrid/TileGrid";
 import { asString, type Color } from "ol/color";
 import type { ColorLike } from "ol/colorlike";
-import { type Ref, ref, markRaw, shallowRef, shallowReactive } from "vue";
+import { type Ref, ref, markRaw, shallowRef, shallowReactive, watch, type WatchStopHandle } from "vue";
+import { useLayersStore, type DataLayer } from "@/app/stores/layersStore";
+import { GetVisualizationOptionsRequest, SetVisualizationOptionsRequest } from "../net/api/request";
+import type VisualizationOptions from "../visualization/VisualizationOptions";
+import { LayerStackRenderer } from "./LayerStackRenderer";
 import {
   expandRangeToUnits,
   reconcileSelectedContigs,
@@ -250,6 +254,9 @@ class HiCViewAndLayersManager {
   private primaryResolutionSet: SourceResolutionDescriptorSet;
   private secondaryResolutionSet?: SourceResolutionDescriptorSet;
   private secondaryUsesPrimaryGrid = false;
+  private layerStack?: LayerStackRenderer;
+  private stopLayerStackWatch?: WatchStopHandle;
+  private layerRequestRevision = 0;
   private currentLevels: Partial<Record<MatrixSourceName, number>> = {};
   private activeOverlay?: Layer;
   private outgoingOverlay?: Layer;
@@ -2460,7 +2467,53 @@ class HiCViewAndLayersManager {
 
   public initializeMapsDataLayers() {
     this.addSourceHiCDataLayers(this.primaryResolutionSet);
+    this.layerStack = new LayerStackRenderer(this);
+    const store = useLayersStore();
+    store.reset();
+    this.stopLayerStackWatch = watch(() => [store.layers, store.enabled] as const, () => {
+      this.layerStack?.trackResolutionSets(store.layers, this.coordinateBaseBp);
+      this.syncLayerVisibilityForCurrentResolution();
+    });
     this.syncLayerVisibilityForCurrentResolution();
+  }
+
+  public updateLayerDisplay(id: string, changes: Partial<Pick<DataLayer, "visible" | "half" | "opacity" | "blend">>): void {
+    useLayersStore().update(id, changes);
+  }
+
+  public async selectDataLayer(id: string): Promise<VisualizationOptions> {
+    const store = useLayersStore();
+    store.select(id);
+    const request = new GetVisualizationOptionsRequest({});
+    const options = await this.mapManager.networkManager.requestManager.getVisualizationOptions(request, id);
+    if (this.layerStack) store.setVisualization(id, options);
+    return options;
+  }
+
+  public async setLayerVisualization(id: string, options: VisualizationOptions): Promise<VisualizationOptions> {
+    const request = new SetVisualizationOptionsRequest({ options });
+    const applied = await this.mapManager.networkManager.requestManager.setVisualizationOptions(request, id);
+    if (this.layerStack) {
+      useLayersStore().setVisualization(id, applied);
+      await this.refreshRegisteredLayers();
+    }
+    return applied;
+  }
+
+  public async refreshRegisteredLayers(): Promise<void> {
+    const revision = ++this.layerRequestRevision;
+    const manager = this.mapManager.networkManager.requestManager;
+    try {
+      const result = await manager.manageSources({ path: "/sources/list" });
+      if (revision !== this.layerRequestRevision || !this.layerStack || !result.sources) return;
+      useLayersStore().setSources(result.sources);
+    } catch (error) {
+      if (revision === this.layerRequestRevision && this.layerStack) {
+        // Older servers expose only the primary and secondary file slots.
+        const status = (error as { response?: { status?: number } }).response?.status;
+        if (status !== 404 && status !== 409) console.warn("Could not refresh map layers", error);
+      }
+    }
   }
 
   private addSourceHiCDataLayers(set: SourceResolutionDescriptorSet): void {
@@ -2790,6 +2843,8 @@ class HiCViewAndLayersManager {
     this.reloadTiles();
     this.syncLayerVisibilityForCurrentResolution();
     this.mapManager.scheduleWorkspaceLayoutRefresh({ renderTracks: false });
+    this.layerStack?.trackResolutionSets(useLayersStore().layers, this.coordinateBaseBp);
+    if (this.layerStack && useLayersStore().layers.length) void this.refreshRegisteredLayers();
   }
 
   public hasSecondarySource(): boolean {
@@ -3058,6 +3113,14 @@ class HiCViewAndLayersManager {
   }
 
   public dispose(): void {
+    ++this.layerRequestRevision;
+    this.stopLayerStackWatch?.();
+    this.stopLayerStackWatch = undefined;
+    if (this.layerStack) {
+      this.layerStack.dispose();
+      this.layerStack = undefined;
+      useLayersStore().reset();
+    }
     if (!this.mapManager.getMap()) {
       return;
     }
@@ -3235,6 +3298,10 @@ class HiCViewAndLayersManager {
   }
 
   public getActiveHiCDataLayer(): Layer {
+    if (this.layerStack && useLayersStore().enabled) {
+      const layer = this.layerStack.layerFor(useLayersStore().assembly?.id);
+      if (layer) return layer;
+    }
     const bpResolution = this.currentViewState.resolutionDesciptor.bpResolution;
     const layer = this.sequenceCoordinates
       ? this.sequenceLayers.get("PRIMARY")
@@ -3276,6 +3343,12 @@ class HiCViewAndLayersManager {
 
   public reloadTiles(version?: number): void {
     this.refreshNativeGeometry();
+    if (this.layerStack && useLayersStore().enabled) {
+      const primary = this.getVisibleSourceResolutionDescriptors().primary;
+      this.layerStack.sync(primary, this.coordinateBaseBp, this.getNativeResolutionDescriptor(),
+        this.activeAxisScopeExtent, this.hideSecondaryDuringCapture, true);
+      if (version !== undefined) void this.refreshRegisteredLayers();
+    }
     for (const layer of this.layersHolder.hicDataLayers) {
       const source = layer.getSource();
       if (source instanceof VersionedXYZContactMapSource) {
@@ -3592,50 +3665,61 @@ class HiCViewAndLayersManager {
     const activeVectorResolution =
       this.getActiveVectorResolutionDescriptor().bpResolution;
 
-    for (const layer of this.layersHolder.primaryHiCDataLayers) {
-      const layerResolution = Number(layer.get("bpResolution"));
-      layer.setVisible(
-        layerResolution === activeResolution &&
-          !!layer.get("sequenceScale") === this.sequenceCoordinates
-      );
-    }
-    this.currentLevels.PRIMARY = visibleDescriptors.primary.bpResolution;
-    this.currentLevels.SECONDARY = visibleDescriptors.secondary?.bpResolution;
-    if (this.hideSecondaryDuringCapture) {
-      for (const layer of this.layersHolder.secondaryHiCDataLayers)
-        layer.setVisible(false);
-    } else if (
-      visibleDescriptors.secondary &&
-      this.secondaryUsesPrimaryGrid &&
-      !this.sequenceCoordinates
-    ) {
-      const showOverlay = this.showProjectedOverlay(
-        visibleDescriptors.primary,
-        visibleDescriptors.secondary
-      );
-      this.overlayStatus.zoomRequired.value = !showOverlay;
-      // Changing from a native/sequence grid can leave its secondary layer
-      // visible. Only the projected pair belongs in this coordinate grid;
-      // otherwise the hidden-underneath native image also queues every tile.
-      for (const layer of this.layersHolder.secondaryHiCDataLayers) {
-        layer.setVisible(
-          showOverlay &&
-            (layer === this.activeOverlay || layer === this.outgoingOverlay)
-        );
-      }
+    const renderStack = this.layerStack && useLayersStore().enabled;
+    if (renderStack) {
+      this.settleProjectedOverlayForFigure();
+      for (const layer of this.layersHolder.hicDataLayers) layer.setVisible(false);
+      this.layerStack?.sync(visibleDescriptors.primary, this.coordinateBaseBp,
+        this.getNativeResolutionDescriptor(), this.activeAxisScopeExtent, this.hideSecondaryDuringCapture);
     } else {
-      this.overlayStatus.zoomRequired.value = false;
-      this.activeOverlay?.setVisible(false);
-      this.outgoingOverlay?.setVisible(false);
-      for (const layer of this.layersHolder.secondaryHiCDataLayers) {
+      this.layerStack?.sync(visibleDescriptors.primary, this.coordinateBaseBp,
+        this.getNativeResolutionDescriptor(), this.activeAxisScopeExtent, this.hideSecondaryDuringCapture);
+      for (const layer of this.layersHolder.primaryHiCDataLayers) {
+        const layerResolution = Number(layer.get("bpResolution"));
         layer.setVisible(
-          layer.get("bpResolution") ===
-            visibleDescriptors.secondary?.bpResolution &&
-            !!layer.get("sequenceScale") === this.sequenceCoordinates &&
-            layer !== this.activeOverlay &&
-            layer !== this.outgoingOverlay
+          layerResolution === activeResolution &&
+            !!layer.get("sequenceScale") === this.sequenceCoordinates
         );
       }
+      this.currentLevels.PRIMARY = visibleDescriptors.primary.bpResolution;
+      this.currentLevels.SECONDARY = visibleDescriptors.secondary?.bpResolution;
+      if (this.hideSecondaryDuringCapture) {
+        for (const layer of this.layersHolder.secondaryHiCDataLayers)
+          layer.setVisible(false);
+      } else if (
+        visibleDescriptors.secondary &&
+        this.secondaryUsesPrimaryGrid &&
+        !this.sequenceCoordinates
+      ) {
+        const showOverlay = this.showProjectedOverlay(
+          visibleDescriptors.primary,
+          visibleDescriptors.secondary
+        );
+        this.overlayStatus.zoomRequired.value = !showOverlay;
+        // Changing from a native/sequence grid can leave its secondary layer
+        // visible. Only the projected pair belongs in this coordinate grid;
+        // otherwise the hidden-underneath native image also queues every tile.
+        for (const layer of this.layersHolder.secondaryHiCDataLayers) {
+          layer.setVisible(
+            showOverlay &&
+              (layer === this.activeOverlay || layer === this.outgoingOverlay)
+          );
+        }
+      } else {
+        this.overlayStatus.zoomRequired.value = false;
+        this.activeOverlay?.setVisible(false);
+        this.outgoingOverlay?.setVisible(false);
+        for (const layer of this.layersHolder.secondaryHiCDataLayers) {
+          layer.setVisible(
+            layer.get("bpResolution") ===
+              visibleDescriptors.secondary?.bpResolution &&
+              !!layer.get("sequenceScale") === this.sequenceCoordinates &&
+              layer !== this.activeOverlay &&
+              layer !== this.outgoingOverlay
+          );
+        }
+      }
+
     }
 
     for (const layer of this.layersHolder.contigBordersLayers) {

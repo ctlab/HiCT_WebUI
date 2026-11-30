@@ -20,16 +20,16 @@ export function useVisualizationOptionsSync(
     visualizationOptionsStore
   );
   const matrixViewStore = useMatrixViewStore();
-  const { presentationMode, activeVisualizationSource } =
+  const { legacyPresentationMode, selectedLegacySource } =
     storeToRefs(matrixViewStore);
 
   let autoThresholdMoveEndKey: EventsKey | undefined;
   let autoThresholdTimer: number | undefined;
 
-  const hasTwoSources = (): boolean => presentationMode.value !== "single";
+  const hasTwoSources = (): boolean => legacyPresentationMode.value !== "single";
 
   function activeSourceForOptions(): "PRIMARY" | "SECONDARY" | undefined {
-    return hasTwoSources() ? activeVisualizationSource.value : undefined;
+    return hasTwoSources() ? selectedLegacySource.value : undefined;
   }
 
   async function refreshOptionsForActiveSource(): Promise<void> {
@@ -58,7 +58,7 @@ export function useVisualizationOptionsSync(
     autoThresholdTimer = window.setTimeout(() => {
       if (getManager() !== manager || manager.isExporting || manager.isFigureCapturePending) return;
       manager.visualizationManager.refreshAutoThresholdAndReload(
-          hasTwoSources() ? activeVisualizationSource.value : undefined
+          hasTwoSources() ? selectedLegacySource.value : undefined
         )
         .catch(() => undefined);
     }, 180);
@@ -105,7 +105,7 @@ export function useVisualizationOptionsSync(
   );
 
   watch(
-    () => activeVisualizationSource.value,
+    () => selectedLegacySource.value,
     () => {
       void refreshOptionsForActiveSource();
       if (autoThresholdEnabled.value) {
@@ -115,7 +115,7 @@ export function useVisualizationOptionsSync(
   );
 
   watch(
-    () => [getManager(), presentationMode.value] as const,
+    () => [getManager(), legacyPresentationMode.value] as const,
     () => {
       void refreshOptionsForActiveSource();
     },

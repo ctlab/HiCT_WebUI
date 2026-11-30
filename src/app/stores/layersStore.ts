@@ -1,0 +1,150 @@
+import { defineStore } from "pinia";
+import { computed, ref, shallowRef } from "vue";
+import type { SourceLayerResponse } from "@/app/core/net/api/RequestManager";
+import type { LayerHalf } from "@/app/core/net/api/request";
+import type VisualizationOptions from "@/app/core/visualization/VisualizationOptions";
+
+export type LayerBlend = "normal" | "multiply" | "screen" | "darken" | "lighten";
+
+export interface DataLayer extends SourceLayerResponse {
+  visible: boolean;
+  opacity: number;
+  blend: LayerBlend;
+}
+
+export interface LayerLayout {
+  selectedId: string | null;
+  layers: Array<Pick<DataLayer, "id" | "visible" | "half" | "opacity" | "blend">>;
+}
+
+interface LegacyLayerLayout {
+  presentationMode?: "single" | "overlay" | "split";
+  activeVisualizationSource?: "PRIMARY" | "SECONDARY";
+  layersSwapped?: boolean;
+}
+
+const blendModes: readonly LayerBlend[] = ["normal", "multiply", "screen", "darken", "lighten"];
+
+export const useLayersStore = defineStore("layersStore", () => {
+  const layers = shallowRef<DataLayer[]>([]);
+  const selectedId = ref<string | null>(null);
+  const enabled = ref(false);
+  const visualization = shallowRef<Record<string, VisualizationOptions>>({});
+  const selected = computed(() => layers.value.find((layer) => layer.id === selectedId.value));
+  const assembly = computed(() => layers.value.find((layer) => layer.assembly));
+  const firstNonAssemblyId = ref<string | null>(null);
+  const firstNonAssembly = computed(() => layers.value.find((layer) => layer.id === firstNonAssemblyId.value));
+
+  function reset() {
+    layers.value = [];
+    enabled.value = false;
+    selectedId.value = null;
+    firstNonAssemblyId.value = null;
+    visualization.value = {};
+  }
+
+  function select(id: string | null) {
+    if (id === null || layers.value.some((layer) => layer.id === id)) selectedId.value = id;
+  }
+
+  function setSources(sources: SourceLayerResponse[]) {
+    firstNonAssemblyId.value = sources.find((layer) => !layer.assembly)?.id ?? null;
+    const prior = new Map(layers.value.map((layer) => [layer.id, layer]));
+    const current = new Map(sources.map((source) => [source.id, source]));
+    const newLayers = sources.filter((source) => !prior.has(source.id)).reverse();
+    const order = [...newLayers.map((source) => source.id),
+      ...layers.value.map((layer) => layer.id).filter((id) => current.has(id))];
+    layers.value = order.map((id) => {
+      const source = current.get(id)!;
+      const previous = prior.get(id);
+      return {
+        ...source,
+        visible: previous?.visible ?? true,
+        half: previous?.half ?? source.half,
+        opacity: previous?.opacity ?? 1,
+        blend: previous?.blend ?? "normal",
+      };
+    });
+    visualization.value = Object.fromEntries(
+      Object.entries(visualization.value).filter(([id]) => current.has(id))
+    );
+    if (selectedId.value === null || !current.has(selectedId.value)) {
+      selectedId.value = assembly.value?.id ?? layers.value[0]?.id ?? null;
+    }
+    if (layers.value.length > 2) enabled.value = true;
+  }
+
+  function update(id: string, changes: Partial<Pick<DataLayer, "visible" | "half" | "opacity" | "blend">>) {
+    layers.value = layers.value.map((layer) => layer.id === id ? {
+      ...layer,
+      visible: changes.visible ?? layer.visible,
+      half: changes.half ?? layer.half,
+      opacity: Number.isFinite(changes.opacity) ? Math.min(1, Math.max(0, changes.opacity!)) : layer.opacity,
+      blend: changes.blend && blendModes.includes(changes.blend) ? changes.blend : layer.blend,
+    } : layer);
+  }
+
+  function reorder(ids: string[]) {
+    const byId = new Map(layers.value.map((layer) => [layer.id, layer]));
+    const ordered: DataLayer[] = [];
+    for (const id of ids) {
+      const layer = byId.get(id);
+      if (!layer) continue;
+      ordered.push(layer);
+      byId.delete(id);
+    }
+    layers.value = [...ordered, ...byId.values()];
+  }
+
+  function setVisualization(id: string, options: VisualizationOptions) {
+    if (layers.value.some((layer) => layer.id === id)) {
+      visualization.value = { ...visualization.value, [id]: options };
+    }
+  }
+
+  function capture(): LayerLayout | undefined {
+    if (!enabled.value) return undefined;
+    return {
+      selectedId: selectedId.value,
+      layers: layers.value.map(({ id, visible, half, opacity, blend }) => ({
+        id, visible, half, opacity, blend,
+      })),
+    };
+  }
+
+  function restore(layout?: LayerLayout, legacy?: LegacyLayerLayout) {
+    if (layout) {
+      const byId = new Map(layout.layers.map((layer) => [layer.id, layer]));
+      reorder(layout.layers.map((layer) => layer.id));
+      layers.value = layers.value.map((layer) => {
+        const state = byId.get(layer.id);
+        if (!state) return layer;
+        return {
+          ...layer,
+          visible: state.visible,
+          half: state.half,
+          opacity: Math.min(1, Math.max(0, state.opacity)),
+          blend: blendModes.includes(state.blend) ? state.blend : "normal",
+        };
+      });
+      select(layout.selectedId);
+      enabled.value = true;
+      return;
+    }
+    const primary = assembly.value;
+    const secondary = firstNonAssembly.value;
+    if (!primary || !secondary || !legacy) return;
+    const split = legacy.presentationMode === "split";
+    update(primary.id, { half: split ? (legacy.layersSwapped ? "LOWER" : "UPPER") : "FULL" });
+    update(secondary.id, {
+      half: split ? (legacy.layersSwapped ? "UPPER" : "LOWER") : "FULL",
+      visible: legacy.presentationMode !== "single",
+    });
+    select(legacy.activeVisualizationSource === "SECONDARY" ? secondary.id : primary.id);
+  }
+
+  return {
+    layers, selectedId, selected, assembly, firstNonAssembly, enabled, visualization,
+    reset, select, setSources, update, reorder, setVisualization, capture, restore,
+  };
+});

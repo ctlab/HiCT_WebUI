@@ -550,7 +550,7 @@ class VisualizationManager {
     targetId?: string | null
   ): VisualizationContext {
     const view = useMatrixViewStore();
-    const resolvedSource = source ?? view.activeVisualizationSource;
+    const resolvedSource = source ?? view.selectedLegacySource;
     const mode = this.visualizationOptionsStore.signalDisplayMode;
     return {
       source: resolvedSource,

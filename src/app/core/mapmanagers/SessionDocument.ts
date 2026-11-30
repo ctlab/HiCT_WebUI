@@ -368,6 +368,31 @@ function envelope(session: RecordValue): void {
     if ("background" in workspace)
       color(workspace.background, "client.workspace.background");
     if ("view" in workspace) view(workspace.view, "client.workspace.view");
+    if ("layerLayout" in workspace) {
+      const path = "client.workspace.layerLayout";
+      const layout = record(workspace.layerLayout, path);
+      if (layout.selectedId !== null && typeof layout.selectedId !== "string")
+        invalid(`${path}.selectedId`, "expected a layer ID");
+      if (!Array.isArray(layout.layers) || layout.layers.length > 8)
+        invalid(`${path}.layers`, "expected up to eight layers");
+      const ids = new Set<string>();
+      layout.layers.forEach((item, index) => {
+        const rowPath = `${path}.layers[${index}]`;
+        const layer = record(item, rowPath);
+        const id = layer.id;
+        if (typeof id !== "string" || !/^[a-z0-9][a-z0-9-]{0,31}$/.test(id) || ids.has(id))
+          invalid(`${rowPath}.id`, "invalid or duplicate layer ID");
+        ids.add(id);
+        if (typeof layer.visible !== "boolean") invalid(`${rowPath}.visible`, "expected a boolean");
+        choice(layer.half, `${rowPath}.half`, ["FULL", "UPPER", "LOWER"]);
+        choice(layer.blend, `${rowPath}.blend`, ["normal", "multiply", "screen", "darken", "lighten"]);
+        finite(layer.opacity, `${rowPath}.opacity`);
+        if (Number(layer.opacity) < 0 || Number(layer.opacity) > 1)
+          invalid(`${rowPath}.opacity`, "must be between 0 and 1");
+      });
+      if (typeof layout.selectedId === "string" && !ids.has(layout.selectedId))
+        invalid(`${path}.selectedId`, "must refer to a listed layer");
+    }
     styles(workspace, "client.workspace.");
   }
   validateSessionLibraries(client, "client.");

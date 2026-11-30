@@ -1,5 +1,6 @@
 import { defineStore } from "pinia";
-import { ref } from "vue";
+import { computed, ref } from "vue";
+import { useLayersStore } from "./layersStore";
 
 export type MatrixPresentationMode = "single" | "overlay" | "split";
 export type MatrixSourceName = "PRIMARY" | "SECONDARY";
@@ -15,9 +16,34 @@ export const useMatrixViewStore = defineStore("matrixViewStore", () => {
   /** When true, colormap edits go to the active source in both triangles. */
   const halvesLinked = ref(true);
   const activeVisualizationHalf = ref<MatrixHalfName>("upper");
+  const stack = useLayersStore();
+  const selectedLegacySource = computed<MatrixSourceName>(() => {
+    if (!stack.enabled || !stack.selected) return activeVisualizationSource.value;
+    return stack.selected.assembly ? "PRIMARY" : "SECONDARY";
+  });
+  const legacyPresentationMode = computed<MatrixPresentationMode>(() => {
+    if (!stack.enabled) return presentationMode.value;
+    const visible = stack.layers.filter((layer) => layer.visible);
+    if (visible.length < 2) return "single";
+    return visible.some((layer) => layer.half !== "FULL") ? "split" : "overlay";
+  });
+
+  function updateLegacyPlacement() {
+    if (!stack.enabled || !stack.assembly || !stack.firstNonAssembly) return;
+    const split = presentationMode.value === "split";
+    stack.update(stack.assembly.id, {
+      half: split ? (layersSwapped.value ? "LOWER" : "UPPER") : "FULL",
+    });
+    stack.update(stack.firstNonAssembly.id, {
+      half: split ? (layersSwapped.value ? "UPPER" : "LOWER") : "FULL",
+      visible: presentationMode.value !== "single",
+    });
+  }
+
 
   function setPresentationMode(mode: MatrixPresentationMode) {
     presentationMode.value = mode;
+    updateLegacyPlacement();
   }
 
   function setSelectionFastaSources(
@@ -30,6 +56,8 @@ export const useMatrixViewStore = defineStore("matrixViewStore", () => {
 
   function setActiveVisualizationSource(source: MatrixSourceName) {
     activeVisualizationSource.value = source;
+    const selected = source === "SECONDARY" ? stack.firstNonAssembly : stack.assembly;
+    if (selected) stack.select(selected.id);
     activeVisualizationTargetId.value = null;
   }
 
@@ -39,6 +67,7 @@ export const useMatrixViewStore = defineStore("matrixViewStore", () => {
 
   function setLayersSwapped(value: boolean) {
     layersSwapped.value = value;
+    updateLegacyPlacement();
   }
 
   function setHalvesLinked(value: boolean) {
@@ -50,7 +79,7 @@ export const useMatrixViewStore = defineStore("matrixViewStore", () => {
   }
 
   function toggleLayersSwapped() {
-    layersSwapped.value = !layersSwapped.value;
+    setLayersSwapped(!layersSwapped.value);
   }
 
   function reset() {
@@ -66,9 +95,11 @@ export const useMatrixViewStore = defineStore("matrixViewStore", () => {
 
   return {
     presentationMode,
+    legacyPresentationMode,
     horizontalFastaSource,
     verticalFastaSource,
     activeVisualizationSource,
+    selectedLegacySource,
     activeVisualizationTargetId,
     layersSwapped,
     halvesLinked,

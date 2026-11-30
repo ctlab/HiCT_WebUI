@@ -27,6 +27,7 @@ import XYZ, { type Options as XYZOptions } from "ol/source/XYZ";
 import { unref } from "vue";
 import { getUid } from "ol/util";
 import type Projection from "ol/proj/Projection";
+import type { LayerHalf } from "./net/api/request";
 import type {
   HiCViewAndLayersManager,
   MatrixSourceName,
@@ -59,7 +60,8 @@ class VersionedXYZContactMapSource extends XYZ {
     protected readonly sourceName: MatrixSourceName = "PRIMARY",
     readonly xyzOptions?: XYZOptions,
     private readonly grid?: { bpResolution: number; sampleFactor: number },
-    private readonly sequenceScale = false
+    private readonly sequenceScale = false,
+    private readonly layerRequest?: { id: string; half: LayerHalf }
   ) {
     // Matrix tiles represent discrete coordinate versions. Cross-fading old
     // and edited matrices blends unrelated contacts and adds a 250 ms delay.
@@ -91,6 +93,7 @@ class VersionedXYZContactMapSource extends XYZ {
       if (
         !this.layersManager.figureRenderCaptureId &&
         !this.sequenceScale &&
+        !this.layerRequest &&
         uiSettingsStore.binaryTileTransportEnabled &&
         useVisualizationOptionsStore().signalDisplayMode === "OBSERVED" &&
         this.sourceName === "PRIMARY" &&
@@ -552,6 +555,12 @@ class VersionedXYZContactMapSource extends XYZ {
     this.changed();
   }
 
+  public resumeLoading(): void {
+    if (!this.loadsPaused) return;
+    this.loadsPaused = false;
+    this.do_reload();
+  }
+
   public pauseLoading(): void {
     this.loadsPaused = true;
     this.invalidatePendingTileRequests();
@@ -601,7 +610,8 @@ class VersionedXYZContactMapSource extends XYZ {
         `/get_tile?version=${this.sourceVersion}` +
         `&level=${1 + this.zoomLevel}` +
         `&bpResolution=${this.bpResolution}` +
-        `&source=${this.sourceName}` +
+        `&source=${encodeURIComponent(this.layerRequest?.id ?? this.sourceName)}` +
+        (this.layerRequest ? `&half=${this.layerRequest.half.toLowerCase()}` : "") +
         (captureId ? `&renderCapture=${encodeURIComponent(captureId)}` : "") +
         (this.sequenceScale ? "&sequenceScale=true" : "") +
         (this.grid

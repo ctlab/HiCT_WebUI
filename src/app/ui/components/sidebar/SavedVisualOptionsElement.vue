@@ -102,8 +102,8 @@ const visualizationOptionsStore = useVisualizationOptionsStore();
 const stylesStore = useStyleStore();
 const matrixViewStore = useMatrixViewStore();
 const {
-  presentationMode,
-  activeVisualizationSource,
+  legacyPresentationMode,
+  selectedLegacySource,
   activeVisualizationTargetId,
 } = storeToRefs(matrixViewStore);
 
@@ -194,7 +194,7 @@ async function setOptionsPreset() {
       try {
         await props.mapManager.visualizationManager.applyVisualizationSourcePreset(
           options,
-          activeVisualizationSource.value,
+          selectedLegacySource.value,
           activeVisualizationTargetId.value
         );
       } catch (error) {
@@ -236,9 +236,9 @@ async function setOptionsPreset() {
         })
       : props.visualizationOptions;
     const source =
-      activeVisualizationSource.value === "SECONDARY" ||
-      presentationMode.value !== "single"
-        ? activeVisualizationSource.value
+      selectedLegacySource.value === "SECONDARY" ||
+      legacyPresentationMode.value !== "single"
+        ? selectedLegacySource.value
         : undefined;
     try {
       if (source)

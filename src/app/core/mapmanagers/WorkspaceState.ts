@@ -3,6 +3,7 @@ import type { MapAxisScopes } from "./HiCViewAndLayersManager";
 import type { TrackStylePresetBundle } from "../tracks/TrackStylePreset";
 import type { AxisTrackVisibilityState } from "./LinearTrackManager";
 import { useMatrixViewStore } from "@/app/stores/matrixViewStore";
+import { useLayersStore, type LayerLayout } from "@/app/stores/layersStore";
 import { useStyleStore } from "@/app/stores/styleStore";
 import { useUiSettingsStore } from "@/app/stores/uiSettingsStore";
 import { ColorTranslator } from "colortranslator";
@@ -19,6 +20,7 @@ export interface WorkspaceState {
     ContactMapManager["viewAndLayersManager"]["getExportTrackFlags"]
   >;
   matrixView: ReturnType<typeof useMatrixViewStore>["$state"];
+  layerLayout?: LayerLayout;
   rulerMode: "global" | "contig" | "scaffold";
   view: {
     center?: number[];
@@ -51,6 +53,7 @@ export function captureWorkspace(manager: ContactMapManager): WorkspaceState {
       axisScopes: layers.getAxisScopes(),
       enabledResolutions: layers.getEnabledBpResolutions(),
       matrixView: useMatrixViewStore().$state,
+      layerLayout: useLayersStore().capture(),
       rulerMode: useUiSettingsStore().rulerCoordinateMode,
       view: layers.captureViewPosition(),
     })
@@ -75,6 +78,7 @@ export function restoreWorkspace(
   layers.setEnabledBpResolutions(state.enabledResolutions);
   layers.setAxisScopes(state.axisScopes.row, state.axisScopes.column);
   useMatrixViewStore().$patch(state.matrixView);
+  useLayersStore().restore(state.layerLayout, state.matrixView);
   useUiSettingsStore().rulerCoordinateMode = state.rulerMode;
   layers.restoreViewPosition(state.view);
   layers.updateCurrentHiCViewState();

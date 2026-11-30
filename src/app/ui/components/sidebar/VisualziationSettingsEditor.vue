@@ -123,10 +123,10 @@
         <template #histogram>
           <ViewportSignalHistogram
             :manager="mapManager"
-            :source="activeVisualizationSource"
+            :source="selectedLegacySource"
             :expression="activeRangeExpression"
             :derived="
-              activeVisualizationSource === 'PRIMARY' &&
+              selectedLegacySource === 'PRIMARY' &&
               visualizationOptionsStore.signalDisplayMode !== 'OBSERVED'
             "
             :oe="observedExpectedPalette"
@@ -461,8 +461,8 @@ function commitDiagonalDistance() {
 }
 const matrixViewStore = useMatrixViewStore();
 const {
-  presentationMode,
-  activeVisualizationSource,
+  legacyPresentationMode,
+  selectedLegacySource,
   activeVisualizationTargetId,
 } = storeToRefs(matrixViewStore);
 
@@ -475,12 +475,12 @@ const props = defineProps<{
 const activePaletteMode = ref("LINEAR");
 const primaryDerivedSignal = computed(
   () =>
-    activeVisualizationSource.value === "PRIMARY" &&
+    selectedLegacySource.value === "PRIMARY" &&
     visualizationOptionsStore.signalDisplayMode !== "OBSERVED"
 );
 const observedExpectedPalette = computed(
   () =>
-    (activeVisualizationSource.value === "PRIMARY" &&
+    (selectedLegacySource.value === "PRIMARY" &&
       visualizationOptionsStore.signalDisplayMode ===
         "OBSERVED_OVER_EXPECTED") ||
     activePaletteMode.value === "OBSERVED_OVER_EXPECTED"
@@ -558,7 +558,7 @@ const activeRangeExpression = shallowRef<Record<string, unknown>>();
 const histogramContext = computed(() =>
   JSON.stringify([
     activeRangeExpression.value,
-    activeVisualizationSource.value,
+    selectedLegacySource.value,
     activeVisualizationTargetId.value,
     visualizationOptionsStore.signalDisplayMode,
     preLogBase.value,
@@ -1031,8 +1031,8 @@ watch(
 watch(
   () =>
     [
-      activeVisualizationSource.value,
-      presentationMode.value,
+      selectedLegacySource.value,
+      legacyPresentationMode.value,
       activeVisualizationTargetId.value,
     ] as const,
   () => {
@@ -1062,7 +1062,7 @@ onBeforeUnmount(() => {
 });
 
 function activeSourceForOptions(): "PRIMARY" | "SECONDARY" | undefined {
-  return activeVisualizationSource.value;
+  return selectedLegacySource.value;
 }
 
 function onPipelineChanged(): void {
@@ -1095,7 +1095,7 @@ async function loadOptionsForActiveSource(): Promise<void> {
       await manager.visualizationManager.getVisualizationPipelineTargets();
     if (generation !== optionsHydrationGeneration || manager.isDisposed) return;
     const sourceTargets = targets.filter(
-      (target) => target.source === activeVisualizationSource.value
+      (target) => target.source === selectedLegacySource.value
     );
     const activeTarget =
       sourceTargets.find(
@@ -1108,15 +1108,15 @@ async function loadOptionsForActiveSource(): Promise<void> {
       !primaryDerivedSignal.value && activeTarget?.displayUnit === "PERCENT";
     const rangeExpression =
       await manager.visualizationManager.getSourceSignalExpression(
-        activeVisualizationSource.value,
+        selectedLegacySource.value,
         activeVisualizationTargetId.value
       );
     if (generation !== optionsHydrationGeneration || manager.isDisposed) return;
     activeRangeExpression.value = rangeExpression;
     const domainContext = JSON.stringify([
-      activeVisualizationSource.value,
+      selectedLegacySource.value,
       activeVisualizationTargetId.value,
-      activeVisualizationSource.value === "PRIMARY"
+      selectedLegacySource.value === "PRIMARY"
         ? visualizationOptionsStore.signalDisplayMode
         : "OBSERVED",
       activeTarget?.mode ?? "LINEAR",
@@ -1199,7 +1199,7 @@ function fetchProcessedRange(): void {
   )
     return;
   const range = manager.viewAndLayersManager.loadedViewportSignalRange(
-    activeVisualizationSource.value,
+    selectedLegacySource.value,
     activeRangeExpression.value
   );
   if (
@@ -1282,7 +1282,7 @@ async function fetchExactRange(): Promise<void> {
     const expression = derived
       ? undefined
       : await manager.visualizationManager.getSourceSignalExpression(
-          activeVisualizationSource.value,
+          selectedLegacySource.value,
           activeVisualizationTargetId.value
         );
     const displayMode = visualizationOptionsStore.signalDisplayMode;
@@ -1297,7 +1297,7 @@ async function fetchExactRange(): Promise<void> {
     if (controller.signal.aborted || probe !== rangeProbe || manager.isDisposed)
       return;
     const key = JSON.stringify([
-      activeVisualizationSource.value,
+      selectedLegacySource.value,
       activeVisualizationTargetId.value,
       bpResolution,
       signalMode,
@@ -1406,7 +1406,7 @@ function applySettings() {
     );
     return;
   }
-  const source = activeVisualizationSource.value;
+  const source = selectedLegacySource.value;
   const action = source
     ? props.mapManager?.visualizationManager.applyVisualizationSettingsForSourceAndReload(
         source,

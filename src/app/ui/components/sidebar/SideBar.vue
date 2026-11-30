@@ -173,11 +173,11 @@
                   type="button"
                   class="btn btn-sm"
                   :class="
-                    activeVisualizationSource === 'PRIMARY'
+                    selectedLegacySource === 'PRIMARY'
                       ? 'btn-primary'
                       : 'btn-outline-primary'
                   "
-                  :aria-pressed="activeVisualizationSource === 'PRIMARY'"
+                  :aria-pressed="selectedLegacySource === 'PRIMARY'"
                   :title="
                     primaryMapFilename
                       ? `Primary: ${primaryMapFilename}`
@@ -191,11 +191,11 @@
                   type="button"
                   class="btn btn-sm"
                   :class="
-                    activeVisualizationSource === 'SECONDARY'
+                    selectedLegacySource === 'SECONDARY'
                       ? 'btn-primary'
                       : 'btn-outline-primary'
                   "
-                  :aria-pressed="activeVisualizationSource === 'SECONDARY'"
+                  :aria-pressed="selectedLegacySource === 'SECONDARY'"
                   :title="
                     secondaryMapFilename
                       ? `Secondary: ${secondaryMapFilename}`
@@ -452,8 +452,8 @@ const { mapBackgroundColor } = storeToRefs(stylesStore);
 const { openMapFilename: primaryMapFilename, secondaryMapFilename } =
   storeToRefs(useSessionStore());
 const {
-  presentationMode,
-  activeVisualizationSource,
+  legacyPresentationMode,
+  selectedLegacySource,
   activeVisualizationTargetId,
   layersSwapped,
   halvesLinked,
@@ -464,11 +464,11 @@ const pipelineTargets = ref<
   import("@/app/core/mapmanagers/VisualizationManager").VisualizationPipelineTarget[]
 >([]);
 const hasTwoSources = computed(
-  () => presentationMode.value !== "single" || secondaryAttached.value
+  () => legacyPresentationMode.value !== "single" || secondaryAttached.value
 );
 const activeSourceTargets = computed(() =>
   pipelineTargets.value.filter(
-    (target) => target.source === activeVisualizationSource.value
+    (target) => target.source === selectedLegacySource.value
   )
 );
 const sourceSpansBothHalves = computed(
@@ -481,7 +481,7 @@ const showLayerSelector = computed(
 );
 const sequencePresentationPending = ref(false);
 const sequencePresentation = computed(() =>
-  presentationMode.value === "overlay"
+  legacyPresentationMode.value === "overlay"
     ? "overlay"
     : pipelineTargets.value.some(
         (target) => target.source === "SECONDARY" && target.half === "upper"
@@ -518,7 +518,7 @@ async function changeSequencePresentation(event: Event): Promise<void> {
   }
 }
 const sourceLabel = computed(() =>
-  activeVisualizationSource.value === "SECONDARY" ? "Secondary" : "Primary"
+  selectedLegacySource.value === "SECONDARY" ? "Secondary" : "Primary"
 );
 
 function halfAvailable(half: "upper" | "lower"): boolean {
@@ -612,8 +612,8 @@ watch(
   () =>
     [
       props.mapManager,
-      presentationMode.value,
-      activeVisualizationSource.value,
+      legacyPresentationMode.value,
+      selectedLegacySource.value,
       secondaryMapFilename.value,
     ] as const,
   () => {

@@ -806,7 +806,7 @@
           >
             <p class="source-details-active">
               Visualization options apply to
-              {{ activeVisualizationSource === "SECONDARY" && secondaryMapFilename ? "the secondary map" : "the primary map" }}.
+              {{ selectedLegacySource === "SECONDARY" && secondaryMapFilename ? "the secondary map" : "the primary map" }}.
             </p>
             <span
               v-if="openMapFilename"
@@ -1695,7 +1695,7 @@ const pendingFastaFilename = ref<string | null>(null);
 const fastaLinkReport = ref<FastaLinkResponse | null>(null);
 const sessionStore = useSessionStore();
 const dotplotResults = useDotplotResultsStore();
-const { activeVisualizationSource } = storeToRefs(useMatrixViewStore());
+const { selectedLegacySource } = storeToRefs(useMatrixViewStore());
 const sourceDetailsOpen = ref(false);
 const sourceDetailsToggle = ref<HTMLButtonElement>();
 

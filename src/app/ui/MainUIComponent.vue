@@ -958,6 +958,7 @@ async function adoptSession(
   newManager.viewAndLayersManager.setSecondaryResolutionModel(
     secondary.attached ? secondary.compatibility : undefined
   );
+  await newManager.viewAndLayersManager.refreshRegisteredLayers();
   if (options.fresh)
     await newManager.visualizationManager.fetchVisualizationOptions();
   await newManager.stabilizeInitialViewport({ fit: !workspaceState });
