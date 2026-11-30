@@ -170,10 +170,11 @@ watch(
   () => (mapTarget.value = hicContactMap.value)
 );
 
-const mapContainerStyle = ref({
+const mapContainerStyle = computed(() => ({
   width: "100%",
   height: "100%",
-});
+  backgroundColor: stylesStore.mapBackgroundColor.RGB,
+}));
 
 const props = defineProps<{
   mapManager?: ContactMapManager;
@@ -246,10 +247,6 @@ const managerKey = computed(() => {
 </script>
 
 <style scoped>
-#hic-contact-map {
-  background: #ffffff;
-}
-
 .tl-hint {
   position: absolute;
   left: 48px;
