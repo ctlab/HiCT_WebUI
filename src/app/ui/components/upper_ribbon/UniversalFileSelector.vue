@@ -298,6 +298,7 @@ const props = defineProps<{
   fileNamePredicate?: (name: string) => boolean;
   title?: string;
   fileType?: string;
+  initialFilename?: string;
   note?: string;
   errorMessage?: unknown;
   zIndex?: number;
@@ -838,7 +839,11 @@ onMounted(async () => {
   if (props.multiSelect) {
     selectorMode.value = "explorer";
   }
-  const remembered = uiSettingsStore.rememberedFileSelection(
+  const initial = props.initialFilename;
+  const remembered = initial ? {
+    filename: initial,
+    directory: initial.split(/[/\\]/).slice(0, -1).join("/"),
+  } : uiSettingsStore.rememberedFileSelection(
     props.networkManager.host,
     pickerKind.value
   );

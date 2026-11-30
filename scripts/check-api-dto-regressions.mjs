@@ -32,6 +32,11 @@ const requiredMappings = [
     dtoName: "ListConvertibleMatrixFilesRequestDTO",
     requestPath: "/list_convertible_matrices",
   },
+  {
+    className: "MatrixExportInfoRequest",
+    dtoName: "MatrixExportInfoRequestDTO",
+    requestPath: "/convert/export-info",
+  },
 ];
 
 const failures = [];
@@ -143,6 +148,17 @@ const legacyConversion = new ConversionJobResponseDTO({ etaMillis: 0 }).toEntity
 assert.equal(legacyConversion.etaMillis, 0);
 assert.equal(legacyConversion.stageIndex, undefined);
 assert.equal(legacyConversion.stageCount, undefined);
+assert.deepEqual(legacyConversion.exportResolutions, []);
+const exportJob = new ConversionJobResponseDTO({
+  exportMethod: "hictk",
+  exportValidation: "passed",
+  exportResolutions: [{ resolution: 5000, phase: "done", done: 12, total: 12 }],
+  temporaryBytes: 0,
+}).toEntity();
+assert.equal(exportJob.exportMethod, "hictk");
+assert.equal(exportJob.exportValidation, "passed");
+assert.deepEqual(exportJob.exportResolutions, [{ resolution: 5000, phase: "done", done: 12, total: 12 }]);
+assert.equal(exportJob.temporaryBytes, 0);
 const baseQuery = new TrackQueryResponseDTO({
   startBp: 3,
   endBp: 6,
@@ -400,6 +416,25 @@ for (const approximateRebin of [undefined, false, true]) {
     HiCTAPIRequestDTO.toDTOClass(batch).toDTO().approximateRebin,
     approximateRebin
   );
+}
+const exportInfo = new requestClasses.MatrixExportInfoRequest("map.hict.hdf5", "output.cool");
+const exportInfoPayload = { filename: "map.hict.hdf5", outputFilename: "output.cool" };
+assert.deepEqual(HiCTAPIRequestDTO.toDTOClass(exportInfo).toDTO(), exportInfoPayload);
+assert.deepEqual(HiCTAPIRequestDTO.toDTOClass({ requestPath: "/convert/export-info", ...exportInfoPayload }).toDTO(), exportInfoPayload);
+const exportOptions = {
+  exportMode: "hictk",
+  baseResolution: 1000,
+  targetResolutions: [1000, 5000],
+  balancing: "scale",
+  rebalanceDirect: false,
+  memoryLimitBytes: 2 * 2 ** 30,
+};
+for (const request of [
+  new requestClasses.StartConversionJobRequest({ filename: "map.hict.hdf5", ...exportOptions }),
+  new requestClasses.StartBatchConversionJobsRequest({ files: ["map.hict.hdf5"], parallelJobs: 1, parallelism: 1, ...exportOptions }),
+]) {
+  const dto = HiCTAPIRequestDTO.toDTOClass(request).toDTO();
+  for (const [name, expected] of Object.entries(exportOptions)) assert.deepEqual(dto[name], expected);
 }
 for (const exactContig of [undefined, false, true]) {
   const request = new requestClasses.MoveSelectionRangeRequest({

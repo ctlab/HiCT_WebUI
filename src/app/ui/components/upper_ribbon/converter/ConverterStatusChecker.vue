@@ -24,15 +24,20 @@
     {{ errorMessage }}
   </p>
   <article v-if="job" class="conversion-job">
-    <div class="job-header">
+    <div v-if="!job.exportMethod || job.status !== 'finished'" class="job-header">
       <div
         class="job-name"
         :title="job.sourceFilename + ' → ' + job.outputFilename"
       >
-        {{ basename(job.sourceFilename)
+        <template v-if="job.exportMethod">Exporting {{ basename(job.outputFilename) }}</template>
+        <template v-else>{{ basename(job.sourceFilename)
         }}<span class="job-arrow" aria-hidden="true">→</span
-        >{{ basename(job.outputFilename) }}
+        >{{ basename(job.outputFilename) }}</template>
       </div>
+      <span v-if="job.exportMethod" class="small text-muted">
+        {{ job.exportMethod === "hictk" ? "Rebuild with hictk" : "Direct" }}
+        <template v-if="job.exportResolutions.length"> · {{ job.exportResolutions.length }} resolutions</template>
+      </span>
       <span class="status-pill" :class="job.status">{{ job.status }}</span>
       <button
         v-if="showStop && active(job)"
@@ -40,11 +45,47 @@
         class="job-stop ms-auto"
         @click="stopJob"
       >
-        Stop
+        {{ job.exportMethod ? "Cancel" : "Stop" }}
       </button>
     </div>
-    <p v-if="stage" class="job-stage">{{ stage }}</p>
+    <div v-if="job.exportMethod && job.status === 'finished'" class="export-complete">
+      <strong>Exported {{ basename(job.outputFilename) }}</strong>
+      · {{ formatBytes(job.outputSizeBytes) }} · {{ job.exportResolutions.length }} resolutions
+      · {{ formatDuration(job.elapsedMillis) }}
+      <span v-if="job.exportValidation === 'passed'"> · checked with <code>hictk validate</code> <i class="bi bi-check-lg" aria-hidden="true" /></span>
+      <span v-else-if="job.exportValidation === 'failed'"> · hictk validation failed</span>
+      <div class="d-flex flex-wrap gap-2 mt-2">
+        <button type="button" class="btn btn-sm btn-outline-secondary" @click="showOutputFolder = true">Show in folder</button>
+        <button type="button" class="btn btn-sm btn-outline-secondary" @click="copyOutputPath">Copy path</button>
+      </div>
+    </div>
+    <template v-else>
+    <p v-if="stage && !exportRows.length" class="job-stage">{{ stage }}</p>
+    <div v-if="exportRows.length" class="export-progress-rows">
+      <template v-for="level in exportRows" :key="level.resolution">
+        <span>{{ formatLength(level.resolution) }}</span>
+        <div class="job-progress" :class="{ finished: level.phase === 'done' }" role="progressbar"
+          :aria-label="'Resolution ' + formatLength(level.resolution)" :aria-valuenow="exportPercent(level)" aria-valuemin="0" aria-valuemax="100">
+          <span :style="{ width: exportPercent(level) + '%' }" />
+        </div>
+        <span class="text-muted">
+          {{ level.phase === "done" ? "done" : level.phase === "build" || level.phase === "balance"
+            ? level.phase : `${compactCount.format(level.done)} of ${compactCount.format(level.total)}` }}
+        </span>
+      </template>
+      <template v-if="hiddenFinishedLevels > 0">
+        <span>{{ hiddenFinishedLevels }} more</span>
+        <div class="job-progress finished"><span style="width: 100%" /></div><span class="text-muted">done</span>
+      </template>
+    </div>
+    <div v-if="exportRows.length && active(job)" class="job-meta">
+      <span v-if="exportResources.threads"><i class="bi bi-cpu" /> {{ exportResources.threads }} threads</span>
+      <span v-if="exportResources.budget"><i class="bi bi-memory" /> {{ formatBytes(exportResources.inflight) }} of {{ formatBytes(exportResources.budget) }}</span>
+      <span v-if="job.temporaryBytes !== undefined"><i class="bi bi-hdd" /> temp {{ formatBytes(job.temporaryBytes) }}</span>
+      <span v-if="job.etaMillis >= 0" class="ms-auto">about {{ formatDuration(job.etaMillis) }} left</span>
+    </div>
     <div
+      v-if="!exportRows.length"
       class="job-progress"
       :class="job.status"
       role="progressbar"
@@ -65,7 +106,7 @@
     <p v-else-if="job.error" class="conversion-error" role="alert">
       <i class="bi bi-exclamation-circle" aria-hidden="true"></i> {{ jobError }}
     </p>
-    <div v-else class="job-meta">
+    <div v-else-if="!exportRows.length" class="job-meta">
       <span>{{ progress }}% overall</span>
       <span v-if="job.status === 'running'">
         Elapsed {{ formatDuration(job.elapsedMillis) }} ·
@@ -76,6 +117,7 @@
         }}
       </span>
     </div>
+    </template>
     <details
       v-if="job.logs.length"
       class="analysis-log-details"
@@ -102,6 +144,10 @@
       <p v-for="line in toolInfo" :key="line">{{ line }}</p>
     </details>
   </article>
+  <UniversalFileSelector v-if="showOutputFolder && job" :network-manager="props.networkManager"
+    :z-index="1070" title="Exported contact map" :initial-filename="job.outputFilename"
+    :file-name-predicate="isCoolerOutput"
+    @dismissed="showOutputFolder = false" @selected="showOutputFolder = false" />
 </template>
 
 <script setup lang="ts">
@@ -114,7 +160,9 @@ import {
   watch,
 } from "vue";
 import type { NetworkManager } from "@/app/core/net/NetworkManager.js";
-import type { ConversionJobResponse } from "@/app/core/net/api/response";
+import type { ConversionJobResponse, MatrixExportResolution } from "@/app/core/net/api/response";
+import { formatLength } from "@/app/core/format/formatSignal";
+import UniversalFileSelector from "@/app/ui/components/upper_ribbon/UniversalFileSelector.vue";
 import { extractErrorMessage } from "@/app/core/net/api/errorMessage";
 
 const props = withDefaults(
@@ -134,10 +182,46 @@ const job = ref<ConversionJobResponse>();
 const errorMessage = ref("");
 const logElement = ref<HTMLElement>();
 const logOpen = ref(false);
+const showOutputFolder = ref(false);
 let followsLog = true;
 let disposed = false;
 let timer: number | undefined;
 let missedRequests = 0;
+
+const exportRows = computed(() => job.value?.exportResolutions.filter((level, index) =>
+  index < 5 || level.phase !== "done") ?? []);
+const hiddenFinishedLevels = computed(() => (job.value?.exportResolutions.length ?? 0) - exportRows.value.length);
+const compactCount = new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 });
+const exportResources = computed(() => {
+  const lines = job.value?.logs ?? [];
+  for (let index = lines.length - 1; index >= 0; index--) {
+    const match = /HICT_ENGINE inflight=(\d+) limit=\d+ budget=(\d+) threads=(\d+)/.exec(lines[index]);
+    if (match) return { inflight: Number(match[1]), budget: Number(match[2]), threads: Number(match[3]) };
+  }
+  return { inflight: 0, budget: 0, threads: 0 };
+});
+
+function exportPercent(level: MatrixExportResolution): number {
+  if (level.phase === "done") return 100;
+  const percent = level.total > 0 ? Math.min(100, Math.round(level.done * 100 / level.total)) : 0;
+  if (level.phase === "partition") return Math.round(percent / 2);
+  if (level.phase === "write") return 50 + Math.round(percent / 2);
+  return percent;
+}
+
+function isCoolerOutput(name: string): boolean {
+  const lower = name.toLowerCase();
+  return lower.endsWith(".cool") || lower.endsWith(".mcool");
+}
+
+async function copyOutputPath(): Promise<void> {
+  if (!job.value) return;
+  try {
+    await navigator.clipboard.writeText(job.value.outputFilename);
+  } catch (error) {
+    errorMessage.value = extractErrorMessage(error);
+  }
+}
 
 function active(result: ConversionJobResponse): boolean {
   return result.status === "running" || result.status === "queued";
@@ -294,6 +378,22 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: 10px;
+}
+.export-progress-rows {
+  display: grid;
+  grid-template-columns: minmax(3rem, auto) minmax(40px, 1fr) minmax(5rem, auto);
+  align-items: center;
+  gap: 6px 10px;
+  font-size: .8125rem;
+  font-variant-numeric: tabular-nums;
+}
+.export-complete {
+  background: #ecfdf3;
+  border: 1px solid #abefc6;
+  border-radius: 8px;
+  color: #054f31;
+  padding: 10px 12px;
+  font-size: .8125rem;
 }
 .job-name {
   min-width: 0;

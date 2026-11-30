@@ -35,6 +35,26 @@ class TilePOSTResponse {
   ) {}
 }
 
+export interface MatrixExportInfo {
+  readonly resolutions: { readonly resolution: number; readonly estimatedPixels: number; readonly floatingPoint: boolean }[];
+  readonly sourceBytes: number;
+  readonly freeBytes: number;
+  readonly threads: number;
+  readonly memoryLimitBytes: number;
+  readonly hictkAvailable: boolean;
+  readonly directPixelsPerSecond: number;
+  readonly rebuildPixelsPerSecond: number;
+  readonly originalContigCount: number;
+  readonly originalLengthBp: number;
+}
+
+export interface MatrixExportResolution {
+  readonly resolution: number;
+  readonly phase: string;
+  readonly done: number;
+  readonly total: number;
+}
+
 class ConversionJobResponse {
   public constructor(
     public readonly jobId: string,
@@ -62,7 +82,11 @@ class ConversionJobResponse {
     public readonly logs: string[],
     public readonly error: string,
     public readonly stageIndex?: number,
-    public readonly stageCount?: number
+    public readonly stageCount?: number,
+    public readonly exportMethod?: string,
+    public readonly exportValidation?: string,
+    public readonly exportResolutions: MatrixExportResolution[] = [],
+    public readonly temporaryBytes?: number
   ) {}
 }
 

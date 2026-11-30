@@ -393,11 +393,28 @@ class ImportNameMappingRequest implements HiCTAPIRequest {
   ) {}
 }
 
+class MatrixExportInfoRequest implements HiCTAPIRequest {
+  requestPath = "/convert/export-info";
+
+  public constructor(
+    public readonly filename: string,
+    public readonly outputFilename: string
+  ) {}
+}
+
+interface MatrixExportOptions {
+  readonly baseResolution?: number;
+  readonly targetResolutions?: readonly number[];
+  readonly balancing?: "ice" | "scale" | "vc" | "none";
+  readonly rebalanceDirect?: boolean;
+  readonly memoryLimitBytes?: number;
+}
+
 class StartConversionJobRequest implements HiCTAPIRequest {
   requestPath = "/convert/jobs";
 
   public constructor(
-    public readonly options: {
+    public readonly options: MatrixExportOptions & {
       readonly filename: string;
       readonly exampleId?: string;
       readonly assemblyFilename?: string;
@@ -429,7 +446,7 @@ class StartBatchConversionJobsRequest implements HiCTAPIRequest {
   requestPath = "/convert/jobs/batch";
 
   public constructor(
-    public readonly options: {
+    public readonly options: MatrixExportOptions & {
       readonly files: string[];
       readonly assemblyFilename?: string;
       readonly assemblyFilenameByFile?: Record<string, string>;
@@ -973,6 +990,7 @@ export {
   ListConvertibleMatrixFilesRequest,
   ResolveMatrixSourceRequest,
   DropAllCachesRequest,
+  MatrixExportInfoRequest,
   StartConversionJobRequest,
   StartBatchConversionJobsRequest,
   ConvertAssemblyToAgpRequest,

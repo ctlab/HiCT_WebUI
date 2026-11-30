@@ -95,6 +95,7 @@ import {
   SetVisualizationOptionsRequest,
   SetViewportExpectedProfileRequest,
   StartBatchConversionJobsRequest,
+  MatrixExportInfoRequest,
   StartConversionJobRequest,
   StartDotplotJobsRequest,
   ListDotplotJobsRequest,
@@ -1955,6 +1956,11 @@ class RequestManager {
     request: StartConversionJobRequest
   ): Promise<{ status: string; jobId: string }> {
     return this.sendRequest(request).then((response) => response.data);
+  }
+
+  public async matrixExportInfo(filename: string, outputFilename: string): Promise<import("./response").MatrixExportInfo> {
+    const response = await this.sendRequest(new MatrixExportInfoRequest(filename, outputFilename));
+    return response.data;
   }
 
   public async convertAssemblyToAgp(options: {

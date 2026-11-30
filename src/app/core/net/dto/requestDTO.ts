@@ -92,6 +92,7 @@ import {
   StartTracksPrecomputeRequest,
   GetTracksPrecomputeStatusRequest,
   ProbeTrackPrecomputeCacheRequest,
+  MatrixExportInfoRequest,
   StartConversionJobRequest,
   StartBatchConversionJobsRequest,
   StartDotplotJobsRequest,
@@ -194,6 +195,8 @@ abstract class HiCTAPIRequestDTO<
         return new SplitContigRequestDTO(entity as SplitContigRequest);
       case entity instanceof SplitContigAtBpRequest:
         return new SplitContigAtBpRequestDTO(entity as SplitContigAtBpRequest);
+      case entity instanceof MatrixExportInfoRequest:
+        return new MatrixExportInfoRequestDTO(entity as MatrixExportInfoRequest);
       case entity instanceof StartConversionJobRequest:
         return new StartConversionJobRequestDTO(
           entity as StartConversionJobRequest
@@ -460,6 +463,8 @@ abstract class HiCTAPIRequestDTO<
         );
       case "/tracks/reorder":
         return new ReorderTrackRequestDTO(entity as ReorderTrackRequest);
+      case "/convert/export-info":
+        return new MatrixExportInfoRequestDTO(entity as MatrixExportInfoRequest);
       case "/list_convertible_matrices":
         return new ListConvertibleMatrixFilesRequestDTO(
           entity as ListConvertibleMatrixFilesRequest
@@ -624,6 +629,12 @@ class ReverseSelectionRangeRequestDTO extends HiCTAPIRequestDTO<ReverseSelection
     };
   }
 }
+class MatrixExportInfoRequestDTO extends HiCTAPIRequestDTO<MatrixExportInfoRequest> {
+  toDTO(): Record<string, unknown> {
+    return { filename: this.entity.filename, outputFilename: this.entity.outputFilename };
+  }
+}
+
 class StartConversionJobRequestDTO extends HiCTAPIRequestDTO<StartConversionJobRequest> {
   toDTO(): Record<string, unknown> {
     return {
@@ -641,6 +652,11 @@ class StartConversionJobRequestDTO extends HiCTAPIRequestDTO<StartConversionJobR
       chunkSize: this.entity.options.chunkSize,
       parallelism: this.entity.options.parallelism,
       exportMode: this.entity.options.exportMode,
+      baseResolution: this.entity.options.baseResolution,
+      targetResolutions: this.entity.options.targetResolutions,
+      balancing: this.entity.options.balancing,
+      rebalanceDirect: this.entity.options.rebalanceDirect,
+      memoryLimitBytes: this.entity.options.memoryLimitBytes,
       exportAllResolutions: this.entity.options.exportAllResolutions,
       buildResolutionPyramid: this.entity.options.buildResolutionPyramid,
       balanceInputCoolers: this.entity.options.balanceInputCoolers,
@@ -669,6 +685,11 @@ class StartBatchConversionJobsRequestDTO extends HiCTAPIRequestDTO<StartBatchCon
       compressionAlgorithm: this.entity.options.compressionAlgorithm,
       chunkSize: this.entity.options.chunkSize,
       exportMode: this.entity.options.exportMode,
+      baseResolution: this.entity.options.baseResolution,
+      targetResolutions: this.entity.options.targetResolutions,
+      balancing: this.entity.options.balancing,
+      rebalanceDirect: this.entity.options.rebalanceDirect,
+      memoryLimitBytes: this.entity.options.memoryLimitBytes,
       exportAllResolutions: this.entity.options.exportAllResolutions,
       buildResolutionPyramid: this.entity.options.buildResolutionPyramid,
       balanceInputCoolers: this.entity.options.balanceInputCoolers,
@@ -1246,6 +1267,7 @@ export {
   AttachSessionRequestDTO,
   ResolveMatrixSourceRequestDTO,
   DropAllCachesRequestDTO,
+  MatrixExportInfoRequestDTO,
   StartConversionJobRequestDTO,
   StartBatchConversionJobsRequestDTO,
   StartDotplotJobsRequestDTO,
