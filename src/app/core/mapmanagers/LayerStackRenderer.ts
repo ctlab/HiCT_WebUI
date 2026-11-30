@@ -77,7 +77,7 @@ export class LayerStackRenderer {
     const baseDisplay = primary.displayGrid === "SEQUENCE_BP";
     for (const [index, layerState] of state.layers.entries()) {
       const existing = this.rendered.get(layerState.id);
-      if (!state.enabled || !layerState.visible || layerState.error || (assemblyOnly && !layerState.assembly)) {
+      if (!state.usesRegisteredRenderer || !layerState.visible || layerState.error || (assemblyOnly && !layerState.assembly)) {
         if (existing?.layer.getVisible()) {
           existing.layer.setVisible(false);
           existing.layer.getSource()?.pauseLoading();

@@ -29,6 +29,10 @@ export const useLayersStore = defineStore("layersStore", () => {
   const layers = shallowRef<DataLayer[]>([]);
   const selectedId = ref<string | null>(null);
   const enabled = ref(false);
+  const legacyPipelineActive = ref(false);
+  // A saved two-source graph can combine both inputs in one color expression.
+  const usesRegisteredRenderer = computed(() => enabled.value
+    && !(legacyPipelineActive.value && layers.value.length === 2));
   const legendPreference = ref<boolean | null>(null);
   try {
     const saved = localStorage.getItem("hict.ui.layers.legend");
@@ -51,6 +55,7 @@ export const useLayersStore = defineStore("layersStore", () => {
   function reset() {
     layers.value = [];
     enabled.value = false;
+    legacyPipelineActive.value = false;
     selectedId.value = null;
     firstNonAssemblyId.value = null;
     visualization.value = {};
@@ -159,7 +164,8 @@ export const useLayersStore = defineStore("layersStore", () => {
   }
 
   return {
-    layers, selectedId, selected, assembly, firstNonAssembly, enabled, visualization, legendVisible,
+    layers, selectedId, selected, assembly, firstNonAssembly, enabled, legacyPipelineActive, usesRegisteredRenderer,
+    visualization, legendVisible,
     reset, select, setSources, update, reorder, setVisualization, capture, restore,
   };
 });

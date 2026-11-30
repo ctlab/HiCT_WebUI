@@ -137,7 +137,7 @@
         <template v-if="activeSidebarPanel === 'visualization'">
           <LayerSettings v-if="stack.enabled && stack.selected" :key="stack.selected.id" :layer="stack.selected" :manager="props.mapManager" />
           <div
-            v-if="!stack.enabled && showLayerSelector"
+            v-if="!stack.usesRegisteredRenderer && showLayerSelector"
             class="visualization-source-selector px-2 pt-2"
           >
             <label v-if="secondaryAttached" class="small d-block mb-2">
@@ -154,9 +154,10 @@
                 <option value="above">Secondary above diagonal</option>
               </select>
             </label>
-            <div class="source-selection-label">Layer</div>
+            <div v-if="!stack.enabled" class="source-selection-label">Layer</div>
             <div v-if="hasTwoSources" class="visualization-source-row">
               <div
+                v-if="!stack.enabled"
                 class="btn-group flex-grow-1"
                 role="group"
                 aria-label="Visualization source"
@@ -312,13 +313,13 @@
               </option>
             </select>
           </div>
-          <VisualziationSettingsEditor v-if="!stack.enabled || stack.selected?.assembly" :map-manager="props.mapManager" />
+          <VisualziationSettingsEditor v-if="!stack.usesRegisteredRenderer || stack.selected?.assembly" :map-manager="props.mapManager" />
 
           <!-- <div id="color-range" v-if="props.mapManager">
             <ContrastSelector :map-manager="props.mapManager" />
           </div> -->
 
-          <div v-if="!stack.enabled || stack.selected?.assembly" id="saved-visual-settings">
+          <div v-if="!stack.usesRegisteredRenderer || stack.selected?.assembly" id="saved-visual-settings">
             <SavedVisualOptions
               :map-manager="props.mapManager"
             ></SavedVisualOptions>
@@ -610,6 +611,7 @@ async function refreshVisualizationSources(): Promise<void> {
   if (requestGeneration !== visualizationSourceGeneration || manager !== props.mapManager || manager.isDisposed) return;
   secondaryAttached.value = Boolean(status?.attached);
   pipelineTargets.value = targets;
+  stack.legacyPipelineActive = secondaryAttached.value && targets.some((target) => target.source === "SECONDARY");
   syncActiveTarget();
 }
 

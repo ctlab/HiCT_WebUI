@@ -2116,7 +2116,7 @@ class HiCViewAndLayersManager {
   ) {
     const descriptor = this.currentViewState.resolutionDesciptor;
     const stack = useLayersStore();
-    const registeredId = stack.enabled
+    const registeredId = stack.usesRegisteredRenderer
       ? (source === "SECONDARY" ? stack.firstNonAssembly : stack.assembly)?.id
       : undefined;
     const registered = this.layerStack?.layerFor(registeredId);
@@ -2478,7 +2478,7 @@ class HiCViewAndLayersManager {
     this.layerStack = new LayerStackRenderer(this);
     const store = useLayersStore();
     store.reset();
-    this.stopLayerStackWatch = watch(() => [store.layers, store.enabled] as const, () => {
+    this.stopLayerStackWatch = watch(() => [store.layers, store.usesRegisteredRenderer] as const, () => {
       this.layerStack?.trackResolutionSets(store.layers, this.coordinateBaseBp);
       this.syncLayerVisibilityForCurrentResolution();
     });
@@ -3330,7 +3330,7 @@ class HiCViewAndLayersManager {
   }
 
   public getActiveHiCDataLayer(): Layer {
-    if (this.layerStack && useLayersStore().enabled) {
+    if (this.layerStack && useLayersStore().usesRegisteredRenderer) {
       const layer = this.layerStack.layerFor(useLayersStore().assembly?.id);
       if (layer) return layer;
     }
@@ -3697,7 +3697,7 @@ class HiCViewAndLayersManager {
     const activeVectorResolution =
       this.getActiveVectorResolutionDescriptor().bpResolution;
 
-    const renderStack = this.layerStack && useLayersStore().enabled;
+    const renderStack = this.layerStack && useLayersStore().usesRegisteredRenderer;
     if (renderStack) {
       this.settleProjectedOverlayForFigure();
       for (const layer of this.layersHolder.hicDataLayers) layer.setVisible(false);

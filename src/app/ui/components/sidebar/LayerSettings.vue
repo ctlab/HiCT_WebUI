@@ -5,19 +5,19 @@
       <span>Settings for</span><b :title="layer.displayName">{{ layer.displayName }}</b>
       <span class="ms-auto">{{ layerKind(layer) }}</span>
     </div>
-    <div class="d-flex justify-content-between align-items-center gap-2">
+    <div v-if="stack.usesRegisteredRenderer" class="d-flex justify-content-between align-items-center gap-2">
       <strong>Shown</strong>
       <div class="hict-place" role="group" aria-label="Shown">
         <button v-for="half in layerHalves" :key="half.id" type="button" :aria-pressed="layer.half === half.id"
           :class="{ on: layer.half === half.id }" @click="placement(half.id)">{{ half.short }}</button>
       </div>
     </div>
-    <label v-if="!sequence" class="hict-opacity">
+    <label v-if="stack.usesRegisteredRenderer && !sequence" class="hict-opacity">
       <span>Opacity</span>
       <input type="range" min="0" max="100" class="form-range" :value="percent" @input="opacity" aria-label="Opacity" />
       <span>{{ percent }}%</span>
     </label>
-    <template v-if="!layer.assembly">
+    <template v-if="!layer.assembly && stack.usesRegisteredRenderer">
       <div class="fw-semibold">{{ layer.kind === 'MODDOTPLOT' ? "Identity range (%)" : "Color range" }}</div>
       <div class="d-flex gap-2">
         <label class="min-width">Lower<input type="number" step="any" class="form-control" v-model.number="lower" @change="apply" /></label>
