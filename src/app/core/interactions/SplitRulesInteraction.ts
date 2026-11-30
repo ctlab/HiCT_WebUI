@@ -84,15 +84,16 @@ class SplitRulesInteraction extends PointerInteraction {
   private getHoveredDataLayer(
     pixel: Pixel
   ): TileLayer<VersionedXYZContactMapSource> | undefined {
-    const layers =
-      this.options.mapManager.viewAndLayersManager.layersHolder.hicDataLayers.filter(
-        (layer) => layer.getData(pixel)
-      );
+    const legacy = this.mapManager.viewAndLayersManager.layersHolder.hicDataLayers;
+    const layers = this.getMap()?.getLayers().getArray() ?? [];
 
     return layers
       .filter(
         (layer): layer is TileLayer<VersionedXYZContactMapSource> =>
-          layer instanceof TileLayer
+          layer instanceof TileLayer &&
+          layer.getVisible() &&
+          (layer.get("layerId") || legacy.includes(layer)) &&
+          Boolean(layer.getData(pixel))
       )
       .sort(
         (left, right) => (right.getZIndex() ?? 0) - (left.getZIndex() ?? 0)
