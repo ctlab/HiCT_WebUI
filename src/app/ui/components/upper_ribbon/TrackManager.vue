@@ -37,7 +37,7 @@
           <div class="modal-header">
             <h5 id="track-manager-title" class="modal-title">
               {{
-                props.section === "tracks" ? "1D tracks" : "Sources and layers"
+                "1D tracks"
               }}
             </h5>
             <button
@@ -53,7 +53,6 @@
             <template v-else>
               <section
                 id="track-panel-tracks"
-                v-if="props.section === 'tracks'"
               >
                 <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
                   <label for="track-add-kind" class="form-label mb-0"
@@ -63,7 +62,7 @@
                     id="track-add-kind"
                     v-model="addKind"
                     class="form-select track-add-kind"
-                    :disabled="isAddingTrack || sourceChanging"
+                    :disabled="isAddingTrack"
                   >
                     <option value="file">File</option>
                     <option value="weights">Map weights</option>
@@ -96,7 +95,7 @@
                       />
                       <button
                         class="btn btn-outline-secondary"
-                        :disabled="isAddingTrack || sourceChanging"
+                        :disabled="isAddingTrack"
                         @click="trackFileSelectorOpen = true"
                       >
                         Browse…
@@ -110,7 +109,7 @@
                     <input
                       id="track-display-name"
                       v-model="trackDisplayName"
-                      :disabled="isAddingTrack || sourceChanging"
+                      :disabled="isAddingTrack"
                       type="text"
                       class="form-control"
                       placeholder="Optional"
@@ -121,7 +120,7 @@
                       class="btn btn-primary"
                       @click="onAddTrack"
                       :disabled="
-                        !selectedFile || isAddingTrack || sourceChanging
+                        !selectedFile || isAddingTrack
                       "
                     >
                       Add file
@@ -139,7 +138,7 @@
                         id="track-weight-source"
                         v-model="weightSource"
                         class="form-select"
-                        :disabled="isAddingTrack || sourceChanging"
+                        :disabled="isAddingTrack"
                       >
                         <option value="PRIMARY">Primary map</option>
                         <option
@@ -154,7 +153,6 @@
                       class="btn btn-primary"
                       :disabled="
                         isAddingTrack ||
-                        sourceChanging ||
                         weightsAlreadyAdded ||
                         weightsUnavailable
                       "
@@ -583,135 +581,6 @@
                   </div>
                 </AdvancedSection>
               </section>
-              <section
-                id="track-panel-sources"
-                v-if="props.section === 'sources'"
-              >
-                <p class="small mb-3">
-                  Primary map:
-                  <strong class="source-filename">{{
-                    props.mapManager.getOptions().filename
-                  }}</strong>
-                </p>
-                <div class="alert alert-light border py-2 mb-3">
-                  <div class="row g-2 align-items-end">
-                    <div class="col-12 col-sm-7">
-                      <label for="secondary-source-file" class="form-label mb-1"
-                        >Secondary data source</label
-                      >
-                      <div class="input-group">
-                        <input
-                          id="secondary-source-file"
-                          type="text"
-                          class="form-control"
-                          :value="
-                            selectedSecondaryFile ||
-                            secondaryStatus.filename ||
-                            'Select secondary data source (.hict.hdf5, .cool, .mcool)'
-                          "
-                          readonly
-                        />
-                        <button
-                          class="btn btn-outline-secondary"
-                          :disabled="sourceChanging || isAddingTrack"
-                          @click="secondaryFileSelectorOpen = true"
-                        >
-                          Browse…
-                        </button>
-                      </div>
-                    </div>
-                    <div class="col-4 col-sm-2 d-grid gap-2">
-                      <button
-                        class="btn btn-outline-primary"
-                        :disabled="
-                          !selectedSecondaryFile ||
-                          sourceChanging ||
-                          isAddingTrack
-                        "
-                        @click="onAttachSecondarySource"
-                      >
-                        Attach
-                      </button>
-                      <button
-                        class="btn btn-outline-danger btn-sm"
-                        :disabled="
-                          !secondaryStatus.attached ||
-                          sourceChanging ||
-                          isAddingTrack
-                        "
-                        @click="onDetachSecondarySource"
-                      >
-                        Detach
-                      </button>
-                    </div>
-                    <div class="col-8 col-sm-3">
-                      <label for="assembly-source" class="form-label mb-1"
-                        >Assembly source</label
-                      >
-                      <select
-                        id="assembly-source"
-                        :disabled="sourceChanging || isAddingTrack"
-                        class="form-select"
-                        :value="secondaryStatus.assemblySource"
-                        @change="
-                          onAssemblySourceChanged(
-                            ($event.target as HTMLSelectElement).value as
-                              | 'PRIMARY'
-                              | 'SECONDARY'
-                          )
-                        "
-                      >
-                        <option value="PRIMARY">Primary</option>
-                        <option
-                          value="SECONDARY"
-                          :disabled="
-                            !secondaryStatus.attached ||
-                            sourceChanging ||
-                            isAddingTrack
-                          "
-                        >
-                          Secondary
-                        </option>
-                      </select>
-                    </div>
-                  </div>
-                  <small class="text-muted d-block mt-1">
-                    {{
-                      secondaryStatus.attached
-                        ? `Attached: ${secondaryStatus.filename}`
-                        : "No secondary source attached"
-                    }}
-                  </small>
-                </div>
-
-                <div class="border rounded p-3 mb-3">
-                  <h6>Map layers</h6>
-                  <p class="small text-muted">
-                    Adjust contig and scaffold borders, labels and their
-                    appearance in the side panel.
-                  </p>
-                  <button
-                    type="button"
-                    class="btn btn-outline-secondary"
-                    @click="showMapLayers"
-                  >
-                    Borders and labels…
-                  </button>
-                </div>
-                <AdvancedSection dialog-id="sources">
-                  <h6 class="mb-0">Compatibility</h6>
-                  <p class="small mb-0">
-                    HiCT keeps a separate edit history for each assembly.
-                    Choose the secondary map as the assembly source to display
-                    its layout.
-                  </p>
-                  <p class="small mb-0">
-                    Generated dotplot scores move with their original sequence
-                    bins. Recompute after changing joins to refresh scores that
-                    depend on the surrounding sequence.
-                  </p>
-                </AdvancedSection>
-              </section>
             </template>
           </div>
           <div class="modal-footer">
@@ -729,22 +598,6 @@
       :file-name-predicate="isSupportedTrackFilename"
       @selected="onTrackFileSelected"
       @dismissed="trackFileSelectorOpen = false"
-    />
-    <UniversalFileSelector
-      v-if="secondaryFileSelectorOpen && props.mapManager"
-      :network-manager="props.mapManager.networkManager"
-      :title="'Select secondary data source'"
-      :file-type="'.hict.hdf5, .cool, .mcool'"
-      :note="'Cooler files have to be converted into HiCT internal format before opening.'"
-      :file-name-predicate="isSupportedSecondaryFilename"
-      @selected="onSecondaryFileSelected"
-      @dismissed="secondaryFileSelectorOpen = false"
-    />
-    <CoolerConverter
-      v-if="convertingSecondaryCooler && props.mapManager"
-      :network-manager="props.mapManager.networkManager"
-      :initial-cooler-filename="secondaryCoolerToConvert"
-      @dismissed="onSecondaryConverterDismissed"
     />
     <template v-if="pendingTrackProbe">
       <div class="modal-backdrop fade show track-compat-backdrop"></div>
@@ -807,90 +660,7 @@
         </div>
       </div>
     </template>
-    <template v-if="pendingSecondaryProbe">
-      <div class="modal-backdrop fade show track-compat-backdrop"></div>
-      <div
-        class="modal fade show track-compat-modal"
-        style="display: block"
-        tabindex="-1"
-        role="dialog"
-      >
-        <div class="modal-dialog modal-lg modal-dialog-centered">
-          <div class="modal-content">
-            <div class="modal-header">
-              <h5 class="modal-title">
-                Secondary Source Compatibility Warning
-              </h5>
-              <button
-                type="button"
-                class="btn-close"
-                aria-label="Close dialog"
-                @click="pendingSecondaryProbe = null"
-              ></button>
-            </div>
-            <div class="modal-body">
-              <p class="mb-2">
-                Secondary source differs from the primary source matrix sizes.
-                Smaller matrix regions will be padded with background color.
-              </p>
-              <ul class="small mb-2">
-                <li>
-                  Requested file:
-                  {{
-                    pendingSecondaryProbe.requestedFilename ||
-                    selectedSecondaryFile
-                  }}
-                </li>
-                <li>
-                  Primary max bins:
-                  {{ pendingSecondaryProbe.compatibility?.primaryMaxBins ?? 0 }}
-                </li>
-                <li>
-                  Secondary max bins:
-                  {{
-                    pendingSecondaryProbe.compatibility?.secondaryMaxBins ?? 0
-                  }}
-                </li>
-                <li>
-                  Mismatched resolutions:
-                  {{
-                    (
-                      pendingSecondaryProbe.compatibility
-                        ?.mismatchedResolutionOrders ?? []
-                    ).length
-                  }}
-                </li>
-              </ul>
-              <div
-                v-if="pendingSecondaryProbe.warnings.length > 0"
-                class="alert alert-warning py-2 mb-0"
-              >
-                <div
-                  v-for="warning in pendingSecondaryProbe.warnings"
-                  :key="warning"
-                >
-                  {{ warning }}
-                </div>
-              </div>
-            </div>
-            <div class="modal-footer">
-              <button
-                class="btn btn-secondary"
-                @click="pendingSecondaryProbe = null"
-              >
-                Cancel
-              </button>
-              <button
-                class="btn btn-primary"
-                @click="onProceedSecondaryWithMismatch"
-              >
-                Continue and Attach
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
-    </template>
+
   </div>
 </template>
 
@@ -900,7 +670,6 @@ import CommittedTrackInput from "@/app/ui/components/tracks/CommittedTrackInput.
 import { reportFailure } from "@/app/ui/reportFailure";
 import { useModalFocus } from "@/app/ui/modalFocus";
 import type { ContactMapManager } from "@/app/core/mapmanagers/ContactMapManager";
-import type { AssemblyInfo } from "@/app/core/domain/AssemblyInfo";
 import type { SecondarySourceStatusResponse } from "@/app/core/net/api/RequestManager";
 import type {
   TrackCompatibilityReportResponse,
@@ -908,8 +677,6 @@ import type {
   TracksPrecomputeStatusResponse,
 } from "@/app/core/net/api/response";
 import { useUiSettingsStore } from "@/app/stores/uiSettingsStore";
-import { useMatrixViewStore } from "@/app/stores/matrixViewStore";
-import CoolerConverter from "@/app/ui/components/upper_ribbon/CoolerConverter.vue";
 import UniversalFileSelector from "@/app/ui/components/upper_ribbon/UniversalFileSelector.vue";
 import { useEscDismissableDialog } from "@/app/ui/escapeDialogRegistry";
 import { storeToRefs } from "pinia";
@@ -921,7 +688,6 @@ useModalFocus(rootElement);
 
 const props = defineProps<{
   mapManager?: ContactMapManager;
-  section: "tracks" | "sources";
 }>();
 
 const emit = defineEmits<{
@@ -931,11 +697,6 @@ const emit = defineEmits<{
 const addKind = ref<"file" | "weights">("file");
 const weightSource = ref<"PRIMARY" | "SECONDARY">("PRIMARY");
 const isAddingTrack = ref(false);
-const sourceChanging = ref(false);
-function showMapLayers(): void {
-  emit("dismissed");
-  void nextTick(() => window.dispatchEvent(new Event("hict:show-map-layers")));
-}
 const trackSourceLabel = (track: TrackSummaryResponse): string =>
   track.sourceFile.startsWith("__internal__/cooler_weights")
     ? `${computedWeights.value ? "Coverage weights" : "File weights"} · ${
@@ -945,12 +706,7 @@ const trackSourceLabel = (track: TrackSummaryResponse): string =>
 const selectedFile = ref("");
 const trackDisplayName = ref("");
 const trackFileSelectorOpen = ref(false);
-const secondaryFileSelectorOpen = ref(false);
-const convertingSecondaryCooler = ref(false);
-const secondaryCoolerToConvert = ref<string | undefined>(undefined);
-const selectedSecondaryFile = ref("");
 const pendingTrackProbe = ref<TrackCompatibilityReportResponse | null>(null);
-const pendingSecondaryProbe = ref<SecondarySourceStatusResponse | null>(null);
 const tracks = ref<TrackSummaryResponse[]>([]);
 const precomputeStatus = ref<TracksPrecomputeStatusResponse | null>(null);
 const secondaryStatus = ref<SecondarySourceStatusResponse>({
@@ -983,13 +739,7 @@ useEscDismissableDialog({
   },
 });
 
-useEscDismissableDialog({
-  priority: 1075,
-  isOpen: () => pendingSecondaryProbe.value !== null,
-  requestClose: () => {
-    pendingSecondaryProbe.value = null;
-  },
-});
+
 
 const normalizeColor = (value: string): string => {
   if (/^#[0-9a-fA-F]{6}$/.test(value)) {
@@ -1097,15 +847,6 @@ const isSupportedTrackFilename = (name: string): boolean => {
   return TRACK_SUFFIXES.some((suffix) => lowered.endsWith(suffix));
 };
 
-const isSupportedSecondaryFilename = (name: string): boolean => {
-  const lowered = name.toLowerCase();
-  return (
-    lowered.endsWith(".hict.hdf5") ||
-    lowered.endsWith(".cool") ||
-    lowered.endsWith(".mcool")
-  );
-};
-
 const refreshTracks = async () => {
   if (!props.mapManager) {
     tracks.value = [];
@@ -1150,9 +891,6 @@ const refreshSecondaryStatus = async () => {
         ? secondaryStatus.value.compatibility
         : undefined
     );
-    if (!secondaryStatus.value.attached) {
-      selectedSecondaryFile.value = "";
-    }
   } catch (err) {
     console.debug("Failed to fetch secondary source status", err);
   }
@@ -1184,8 +922,7 @@ const onAddTrack = async () => {
   if (
     !props.mapManager ||
     !selectedFile.value ||
-    isAddingTrack.value ||
-    sourceChanging.value
+    isAddingTrack.value
   ) {
     return;
   }
@@ -1241,7 +978,7 @@ const weightsDescription = computed(() =>
 );
 const weightsAddHint = computed(() =>
   weightSource.value === "SECONDARY" && !secondaryStatus.value.attached
-    ? "Attach a secondary map in Sources and layers first."
+    ? "Add a second Hi-C map in Layers first."
     : weightsUnavailable.value
     ? weightsCapability.value?.reason
     : weightsDescription.value +
@@ -1253,7 +990,6 @@ const onAddWeights = async () => {
   if (
     !props.mapManager ||
     isAddingTrack.value ||
-    sourceChanging.value ||
     weightsAlreadyAdded.value ||
     weightsUnavailable.value
   )
@@ -1275,7 +1011,7 @@ const onAddWeights = async () => {
 };
 
 const onProceedTrackWithMismatch = async () => {
-  if (isAddingTrack.value || sourceChanging.value) return;
+  if (isAddingTrack.value) return;
   pendingTrackProbe.value = null;
   isAddingTrack.value = true;
   try {
@@ -1291,204 +1027,6 @@ const onTrackFileSelected = (filename: string) => {
   if (!trackDisplayName.value.trim()) {
     const parts = filename.split("/");
     trackDisplayName.value = parts[parts.length - 1] ?? "";
-  }
-};
-
-const onSecondaryFileSelected = async (filename: string) => {
-  const lowered = filename.toLowerCase();
-  if (lowered.endsWith(".cool") || lowered.endsWith(".mcool")) {
-    try {
-      const resolution =
-        await props.mapManager?.networkManager.requestManager.resolveMatrixSource(
-          filename
-        );
-      if (resolution?.action === "REUSE_CONVERTED") {
-        selectedSecondaryFile.value = resolution.resolvedFilename;
-        secondaryFileSelectorOpen.value = false;
-        resolution.warnings.forEach((warning) => toast.message(warning));
-        return;
-      }
-      secondaryFileSelectorOpen.value = false;
-      secondaryCoolerToConvert.value = filename;
-      convertingSecondaryCooler.value = true;
-      resolution?.warnings.forEach((warning) =>
-        toast.message(warning, {
-          style: {
-            "background-color": "lightyellow",
-            color: "black",
-          },
-        })
-      );
-    } catch (error) {
-      reportFailure("Choose secondary map", error);
-      secondaryFileSelectorOpen.value = false;
-    }
-    return;
-  }
-  selectedSecondaryFile.value = filename;
-  secondaryFileSelectorOpen.value = false;
-};
-
-const onSecondaryConverterDismissed = () => {
-  convertingSecondaryCooler.value = false;
-  secondaryCoolerToConvert.value = undefined;
-};
-
-const applyAssemblyInfo = (assemblyInfo: AssemblyInfo): void => {
-  if (!props.mapManager) {
-    return;
-  }
-  props.mapManager.contigDimensionHolder.updateContigData(
-    assemblyInfo.contigDescriptors
-  );
-  props.mapManager.scaffoldHolder.updateScaffoldData(
-    assemblyInfo.scaffoldDescriptors
-  );
-  props.mapManager.getLayersManager().reapplyAxisScopes();
-  props.mapManager.reloadVisuals();
-  props.mapManager.refreshOverviewMinimap();
-  void props.mapManager.linearTrackManager.clearCachesAndRender();
-};
-
-function refreshVisualizationSources(): void {
-  window.dispatchEvent(new CustomEvent("hict:render-pipeline-changed"));
-}
-
-async function fitAttachedContactMap(manager: ContactMapManager, status: SecondarySourceStatusResponse): Promise<void> {
-  refreshVisualizationSources();
-  if (status.capabilities?.contactNormalization.state === "UNAVAILABLE") return;
-  try {
-    await manager.visualizationManager.fitSecondaryViewportLevels();
-    refreshVisualizationSources();
-  } catch (error) {
-    console.debug("Could not fit Secondary color levels", error);
-  }
-}
-
-const onAttachSecondarySource = async () => {
-  if (
-    sourceChanging.value ||
-    isAddingTrack.value ||
-    !props.mapManager ||
-    !selectedSecondaryFile.value
-  ) {
-    return;
-  }
-  sourceChanging.value = true;
-  try {
-    const response =
-      await props.mapManager.networkManager.requestManager.openSecondarySource(
-        selectedSecondaryFile.value,
-        false
-      );
-    if (response.requiresConfirmation) {
-      pendingSecondaryProbe.value = response;
-      return;
-    }
-    pendingSecondaryProbe.value = null;
-    secondaryStatus.value = response;
-    props.mapManager.viewAndLayersManager.setSecondaryResolutionModel(
-      response.compatibility
-    );
-    if (response.assemblyInfo) applyAssemblyInfo(response.assemblyInfo);
-    await props.mapManager.reloadTilesFromBackend();
-    await fitAttachedContactMap(props.mapManager, response);
-    await refreshSecondaryStatus();
-    toast.success("Secondary source attached");
-  } catch (err) {
-    reportFailure("Attach secondary map", err);
-  } finally {
-    sourceChanging.value = false;
-  }
-};
-
-const onProceedSecondaryWithMismatch = async () => {
-  if (sourceChanging.value || isAddingTrack.value || !props.mapManager) {
-    return;
-  }
-  const filenameToOpen =
-    pendingSecondaryProbe.value?.requestedFilename ??
-    selectedSecondaryFile.value;
-  if (!filenameToOpen) {
-    pendingSecondaryProbe.value = null;
-    return;
-  }
-  sourceChanging.value = true;
-  try {
-    pendingSecondaryProbe.value = null;
-    secondaryStatus.value =
-      await props.mapManager.networkManager.requestManager.openSecondarySource(
-        filenameToOpen,
-        true
-      );
-    props.mapManager.viewAndLayersManager.setSecondaryResolutionModel(
-      secondaryStatus.value.compatibility
-    );
-    if (secondaryStatus.value.assemblyInfo) {
-      applyAssemblyInfo(secondaryStatus.value.assemblyInfo);
-    }
-    selectedSecondaryFile.value = filenameToOpen;
-    await props.mapManager.reloadTilesFromBackend();
-    await fitAttachedContactMap(props.mapManager, secondaryStatus.value);
-    await refreshSecondaryStatus();
-    toast.success("Secondary source attached with compatibility warning");
-  } catch (err) {
-    reportFailure("Attach secondary map", err);
-  } finally {
-    sourceChanging.value = false;
-  }
-};
-
-const onDetachSecondarySource = async () => {
-  if (sourceChanging.value || isAddingTrack.value || !props.mapManager) {
-    return;
-  }
-  sourceChanging.value = true;
-  try {
-    secondaryStatus.value =
-      await props.mapManager.networkManager.requestManager.closeSecondarySource();
-    props.mapManager.viewAndLayersManager.setSecondaryResolutionModel(
-      undefined
-    );
-    useMatrixViewStore().setPresentationMode("single");
-    useMatrixViewStore().setActiveVisualizationSource("PRIMARY");
-    await props.mapManager.reloadTilesFromBackend();
-    refreshVisualizationSources();
-    if (secondaryStatus.value.assemblySource === "PRIMARY") {
-      const result =
-        await props.mapManager.networkManager.requestManager.setAssemblyInfoSource(
-          "PRIMARY"
-        );
-      applyAssemblyInfo(result.assemblyInfo);
-    }
-    await refreshSecondaryStatus();
-    toast.success("Secondary source detached");
-  } catch (err) {
-    reportFailure("Detach secondary map", err);
-  } finally {
-    sourceChanging.value = false;
-  }
-};
-
-const onAssemblySourceChanged = async (
-  assemblySource: "PRIMARY" | "SECONDARY"
-) => {
-  if (sourceChanging.value || isAddingTrack.value || !props.mapManager) {
-    return;
-  }
-  sourceChanging.value = true;
-  try {
-    const result =
-      await props.mapManager.networkManager.requestManager.setAssemblyInfoSource(
-        assemblySource
-      );
-    secondaryStatus.value.assemblySource = result.assemblySource;
-    applyAssemblyInfo(result.assemblyInfo);
-  } catch (err) {
-    reportFailure("Change assembly source", err);
-    await refreshSecondaryStatus();
-  } finally {
-    sourceChanging.value = false;
   }
 };
 
@@ -1720,10 +1258,6 @@ const onPreparationToggle = (open: boolean): void => {
 };
 
 onMounted(async () => {
-  if (props.section === "sources") {
-    await refreshSecondaryStatus();
-    return;
-  }
   unsubscribeTracks = props.mapManager?.linearTrackManager.subscribeTrackList(
     (snapshot) => {
       tracks.value = snapshot;

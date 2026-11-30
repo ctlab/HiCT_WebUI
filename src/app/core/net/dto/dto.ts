@@ -340,6 +340,7 @@ class SimpleLinearGradientDTO extends InboundDTO<SimpleLinearGradient> {
       maxSignal: e.maxSignal,
       ...(e.curve ? { curve: e.curve } : {}),
       ...(e.curveMode ? { curveMode: e.curveMode } : {}),
+      ...(e.palette ? { palette: e.palette } : {}),
       ...(e.gamma !== 1 ? { gamma: e.gamma } : {}),
     });
   }
@@ -370,7 +371,8 @@ class SimpleLinearGradientDTO extends InboundDTO<SimpleLinearGradient> {
       maxSignal,
       this.json["gamma"] === undefined ? 1 : Number(this.json["gamma"]),
       this.json["curve"],
-      this.json["curveMode"]
+      this.json["curveMode"],
+      this.json["palette"] === "viridis" ? "viridis" : undefined
     );
   }
 }

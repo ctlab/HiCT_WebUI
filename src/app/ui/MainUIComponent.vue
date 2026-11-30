@@ -1000,6 +1000,21 @@ async function onAttached(address = networkManager.host) {
   }
 }
 
+async function onAssemblyLayerChanged() {
+  const existing = mapManager.value;
+  if (!existing) return;
+  const workspaceState = captureWorkspace(existing);
+  workspaceRestoring = true;
+  try {
+    const attached = await networkManager.requestManager.attachSession();
+    await adoptSession(attached, { fresh: false, workspaceState });
+  } catch (error) {
+    reportFailure("Change assembly layer", error);
+  } finally {
+    workspaceRestoring = false;
+  }
+}
+
 async function openFileWithOptions(
   fname: string,
   ffname: string | undefined,
@@ -2231,6 +2246,7 @@ onMounted(() => {
       );
   }
   window.addEventListener("beforeunload", warnBeforeUnload);
+  window.addEventListener("hict:layers-assembly-changed", onAssemblyLayerChanged);
   window.addEventListener("keydown", handleGlobalEscape, true);
   syncUiChromePalette();
   workspaceTimer = window.setInterval(() => {
@@ -2241,6 +2257,7 @@ onMounted(() => {
 onUnmounted(() => {
   if (workspaceTimer !== undefined) window.clearInterval(workspaceTimer);
   window.removeEventListener("beforeunload", warnBeforeUnload);
+  window.removeEventListener("hict:layers-assembly-changed", onAssemblyLayerChanged);
   window.removeEventListener("keydown", handleGlobalEscape, true);
   stopOpenProgress();
 });

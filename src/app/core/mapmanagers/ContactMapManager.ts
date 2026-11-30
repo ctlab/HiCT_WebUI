@@ -180,6 +180,7 @@ class ContactMapManager {
     );
     this.map.setView(this.viewAndLayersManager.getView());
     this.viewAndLayersManager.initializeMapsDataLayers();
+    void this.viewAndLayersManager.refreshRegisteredLayers();
     this.viewAndLayersManager.initializeTracks();
     this.initializeMapInteractions();
     this.initializeMapControls();

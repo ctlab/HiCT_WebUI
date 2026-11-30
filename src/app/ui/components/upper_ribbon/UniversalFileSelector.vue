@@ -299,6 +299,7 @@ const props = defineProps<{
   title?: string;
   fileType?: string;
   initialFilename?: string;
+  initialDirectory?: string;
   note?: string;
   errorMessage?: unknown;
   zIndex?: number;
@@ -847,11 +848,8 @@ onMounted(async () => {
     props.networkManager.host,
     pickerKind.value
   );
-  if (
-    !(await loadDirectory(remembered?.directory ?? "")) &&
-    remembered?.directory
-  )
-    await loadDirectory("");
+  const directory = props.initialDirectory ?? remembered?.directory ?? "";
+  if (!(await loadDirectory(directory)) && directory) await loadDirectory("");
   if (
     remembered &&
     filteredEntries.value.some(

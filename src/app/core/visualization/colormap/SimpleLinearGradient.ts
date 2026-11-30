@@ -33,7 +33,8 @@ export default class SimpleLinearGradient extends Colormap {
     public readonly maxSignal: number,
     public readonly gamma: number = 1,
     curve?: unknown,
-    curveMode?: unknown
+    curveMode?: unknown,
+    public readonly palette?: "viridis"
   ) {
     super("SimpleLinearGradient");
     validateColorGamma(gamma);

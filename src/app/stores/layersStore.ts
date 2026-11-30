@@ -1,5 +1,5 @@
 import { defineStore } from "pinia";
-import { computed, ref, shallowRef } from "vue";
+import { computed, ref, shallowRef, watch } from "vue";
 import type { SourceLayerResponse } from "@/app/core/net/api/RequestManager";
 import type { LayerHalf } from "@/app/core/net/api/request";
 import type VisualizationOptions from "@/app/core/visualization/VisualizationOptions";
@@ -29,6 +29,19 @@ export const useLayersStore = defineStore("layersStore", () => {
   const layers = shallowRef<DataLayer[]>([]);
   const selectedId = ref<string | null>(null);
   const enabled = ref(false);
+  const legendPreference = ref<boolean | null>(null);
+  try {
+    const saved = localStorage.getItem("hict.ui.layers.legend");
+    if (saved === "true" || saved === "false") legendPreference.value = saved === "true";
+  } catch {}
+  const legendVisible = computed({
+    get: () => legendPreference.value ?? layers.value.filter(layer => layer.visible && !layer.error).length > 1,
+    set: value => { legendPreference.value = value; },
+  });
+  watch(legendPreference, value => {
+    if (value === null) return;
+    try { localStorage.setItem("hict.ui.layers.legend", String(value)); } catch {}
+  });
   const visualization = shallowRef<Record<string, VisualizationOptions>>({});
   const selected = computed(() => layers.value.find((layer) => layer.id === selectedId.value));
   const assembly = computed(() => layers.value.find((layer) => layer.assembly));
@@ -59,6 +72,8 @@ export const useLayersStore = defineStore("layersStore", () => {
       const previous = prior.get(id);
       return {
         ...source,
+        error: source.error ?? (!source.assembly && source.compatibility?.sharedReference === false
+          ? "Different contigs than the assembly" : undefined),
         visible: previous?.visible ?? true,
         half: previous?.half ?? source.half,
         opacity: previous?.opacity ?? 1,
@@ -144,7 +159,7 @@ export const useLayersStore = defineStore("layersStore", () => {
   }
 
   return {
-    layers, selectedId, selected, assembly, firstNonAssembly, enabled, visualization,
+    layers, selectedId, selected, assembly, firstNonAssembly, enabled, visualization, legendVisible,
     reset, select, setSources, update, reorder, setVisualization, capture, restore,
   };
 });

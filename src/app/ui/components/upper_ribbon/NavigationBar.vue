@@ -85,6 +85,25 @@
                   >Examples…</a
                 >
               </li>
+              <li class="layer-file-submenu">
+                <button class="dropdown-item" type="button" :disabled="!props.mapManager"
+                  :aria-expanded="fileLayerMenu" @click.stop="openAddLayer">Add layer ▸</button>
+                <div v-if="fileLayerMenu" class="dropdown-menu show">
+                  <button class="dropdown-item" @click="fileLayerAction('contact')">Contact map (.hict.hdf5, .mcool, .cool)…</button>
+                  <button class="dropdown-item" @click="fileLayerAction('processed')">From processed data…</button>
+                  <hr class="dropdown-divider">
+                  <h6 class="dropdown-header">Dotplot results for this map</h6>
+                  <button v-for="item in fileDotplots" :key="item.id" class="dropdown-item" @click="fileLayerAction(item.file)">
+                    {{ item.name }} <span v-if="layerStack.layers.some(layer => layer.path === item.file)" class="small text-muted ms-2">in layers</span>
+                  </button>
+                  <button class="dropdown-item" @click="fileLayerAction('dotplot')">Open dotplot file…</button>
+                  <hr class="dropdown-divider">
+                  <button class="dropdown-item" @click="fileLayerAction('comparison')">Comparison of two Hi-C layers…</button>
+                  <hr class="dropdown-divider">
+                  <button class="dropdown-item" @click="fileLayerAction('generate-dotplot')">Generate a dotplot…</button>
+                  <button class="dropdown-item" @click="fileLayerAction('generate-moddotplot')">Generate a ModDotPlot…</button>
+                </div>
+              </li>
               <li><hr class="dropdown-divider" /></li>
               <li>
                 <a
@@ -357,8 +376,8 @@
                   class="dropdown-item"
                   href="#"
                   :class="{ disabled: !props.mapManager }"
-                  @click.prevent="trackManagerOpen = 'sources'"
-                  >Sources and layers…</a
+                  @click.prevent="focusLayers"
+                  >Layers…</a
                 >
               </li>
               <li>
@@ -827,21 +846,11 @@
               <span class="file-chip-short">{{ shortFileLabel(openMapFilename, 15) }}</span>
               <span class="file-chip-full">{{ openMapFilename }}</span>
             </span>
-            <span
-              v-if="secondaryMapFilename"
-              class="btn btn-sm btn-outline-secondary file-chip file-chip--static"
-              :title="
-                secondaryApproximation
-                  ? `${secondaryMapFilename}\n${secondaryApproximation.description}\nMethod: ${secondaryApproximation.method}`
-                  : secondaryMapFilename
-              "
-            >
-              {{
-                secondaryApproximation ? "Secondary (estimated)" : "Secondary"
-              }}:
-              <span class="file-chip-short">{{ shortFileLabel(secondaryMapFilename, 11) }}</span>
-              <span class="file-chip-full">{{ secondaryMapFilename }}</span>
-            </span>
+            <button v-if="layerStack.layers.length" type="button"
+              class="btn btn-sm btn-outline-secondary file-chip" title="Show the Layers panel"
+              @click="focusLayers">
+              <i class="bi bi-layers"></i> Layers {{ shownLayers }}/{{ layerStack.layers.length }}
+            </button>
             <button
               type="button"
               class="btn btn-sm file-chip"
@@ -1014,7 +1023,6 @@
   />
   <TrackManager
     v-if="trackManagerOpen"
-    :section="trackManagerOpen"
     :map-manager="props.mapManager"
     @dismissed="trackManagerOpen = null"
   />
@@ -1132,6 +1140,10 @@
           <label class="form-check-label" for="toggle-osd-visible">
             Show Info overlay
           </label>
+        </div>
+        <div class="form-check form-switch mb-3">
+          <input id="layer-legend-visible" v-model="layerStack.legendVisible" class="form-check-input" type="checkbox" role="switch" />
+          <label class="form-check-label" for="layer-legend-visible">Layer legend</label>
         </div>
         <label class="form-label" for="osd-position-select">Position</label>
         <select
@@ -1632,6 +1644,7 @@ import { toast } from "vue-sonner";
 import { storeToRefs } from "pinia";
 import { useErrorToastStore } from "@/app/stores/errorToastStore";
 import { useUiSettingsStore } from "@/app/stores/uiSettingsStore";
+import { useLayersStore } from "@/app/stores/layersStore";
 import { useSessionStore } from "@/app/stores/sessionStore";
 import { useDotplotResultsStore } from "@/app/stores/dotplotResultsStore";
 import { useMatrixViewStore } from "@/app/stores/matrixViewStore";
@@ -1669,7 +1682,7 @@ const generatingFastaModDotPlots = ref(false);
 const modDotPlotOpen = ref(false);
 const assemblyDotPlotOpen = ref(false);
 const coolerToConvert = ref<string | undefined>(undefined);
-const trackManagerOpen = ref<"tracks" | "sources" | null>(null);
+const trackManagerOpen = ref<"tracks" | null>(null);
 const renderingPipelineOpen = ref(false);
 const workerDiagnosticsOpen = ref(false);
 const serverStatisticsOpen = ref(false);
@@ -1693,6 +1706,26 @@ const changelogLoading = ref(false);
 const renderedChangelog = computed(() => renderMarkdown(changelogText.value));
 const pendingFastaFilename = ref<string | null>(null);
 const fastaLinkReport = ref<FastaLinkResponse | null>(null);
+const layerStack = useLayersStore();
+const shownLayers = computed(() => layerStack.layers.filter(layer => layer.visible && !layer.error).length);
+function focusLayers() { window.dispatchEvent(new Event("hict:show-map-layers")); }
+const fileLayerMenu = ref(false);
+const fileDotplots = ref<import("@/app/core/net/api/RequestManager").DotplotResult[]>([]);
+async function openAddLayer() {
+  fileLayerMenu.value = !fileLayerMenu.value;
+  if (!fileLayerMenu.value || !props.mapManager) return;
+  try { fileDotplots.value = await props.mapManager.networkManager.requestManager.listDotplotResults(); }
+  catch { fileDotplots.value = []; }
+}
+function fileLayerAction(action: string) {
+  fileLayerMenu.value = false;
+  focusLayers();
+  window.dispatchEvent(new CustomEvent("hict:file-add-layer", { detail: action }));
+}
+function generateLayerPlot(event: Event) {
+  if ((event as CustomEvent<string>).detail === "moddotplot") generatingFastaModDotPlots.value = true;
+  else onGenerateDotplotClicked();
+}
 const sessionStore = useSessionStore();
 const dotplotResults = useDotplotResultsStore();
 const { selectedLegacySource } = storeToRefs(useMatrixViewStore());
@@ -2849,6 +2882,7 @@ function openTrackManagerFromEvent(): void {
 onMounted(() => {
   window.addEventListener("keydown", fileShortcut);
   window.addEventListener("hict:open-track-manager", openTrackManagerFromEvent);
+  window.addEventListener("hict:layers-generate", generateLayerPlot);
   window.addEventListener("hict:link-fasta-for-export", linkFastaForExport);
   void refreshNativeProcessingStatus();
   void refreshConversionToolchainStatus();
@@ -2859,6 +2893,7 @@ onBeforeUnmount(() => {
   ++updateStatusGeneration;
   window.clearTimeout(updateStatusTimer);
   window.removeEventListener("keydown", fileShortcut);
+  window.removeEventListener("hict:layers-generate", generateLayerPlot);
   window.removeEventListener("hict:link-fasta-for-export", linkFastaForExport);
   window.removeEventListener(
     "hict:open-track-manager",
@@ -2917,6 +2952,9 @@ function onSelectionFASTARequest() {
 </script>
 
 <style scoped>
+.layer-file-submenu { position:relative; }
+.layer-file-submenu > .dropdown-menu { left:100%; top:0; margin-left:2px; }
+
 /* Narrow windows: keep the menus in one wrapping row instead of a tall column, so the map keeps its room. */
 @media (max-width: 767.98px) {
   .navbar-bar .navbar-collapse {

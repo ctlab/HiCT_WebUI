@@ -257,6 +257,7 @@ class HiCViewAndLayersManager {
   private layerStack?: LayerStackRenderer;
   private stopLayerStackWatch?: WatchStopHandle;
   private layerRequestRevision = 0;
+  private showLayerBorders = true;
   private currentLevels: Partial<Record<MatrixSourceName, number>> = {};
   private activeOverlay?: Layer;
   private outgoingOverlay?: Layer;
@@ -2113,7 +2114,12 @@ class HiCViewAndLayersManager {
     expression: unknown
   ) {
     const descriptor = this.currentViewState.resolutionDesciptor;
-    const layers =
+    const stack = useLayersStore();
+    const registeredId = stack.enabled
+      ? (source === "SECONDARY" ? stack.firstNonAssembly : stack.assembly)?.id
+      : undefined;
+    const registered = this.layerStack?.layerFor(registeredId);
+    const layers = registered ? [registered] :
       source === "SECONDARY"
         ? this.layersHolder.secondaryHiCDataLayers
         : this.layersHolder.primaryHiCDataLayers;
@@ -2128,10 +2134,11 @@ class HiCViewAndLayersManager {
         : [];
     });
     // The secondary source can use its own coarser resolution.
+    const signalSource = registeredId ?? source;
     const resolution =
-      signals.find((tile) => tile.source === source)?.bpResolution ??
+      signals.find((tile) => tile.source === signalSource)?.bpResolution ??
       descriptor.bpResolution;
-    return aggregateTileSignals(signals, source, resolution, expression);
+    return aggregateTileSignals(signals, signalSource, resolution, expression);
   }
 
   public addContrastSliderCallback(
@@ -2479,6 +2486,25 @@ class HiCViewAndLayersManager {
 
   public updateLayerDisplay(id: string, changes: Partial<Pick<DataLayer, "visible" | "half" | "opacity" | "blend">>): void {
     useLayersStore().update(id, changes);
+  }
+
+  public getLayerVisibleSignalRange(id: string): { min: number; max: number } | undefined {
+    const map = this.mapManager.getMap();
+    const size = map.getSize();
+    const source = this.layerStack?.layerFor(id)?.getSource();
+    if (!size || !source) return;
+    const visible = source.loadedViewportSignals(this.view.calculateExtent(size));
+    const ranges = visible.map((tile) => tile.processed[0]?.range ?? tile.raw)
+      .filter((range) => range.count > 0 && range.min != null && range.max != null);
+    if (ranges.length) return {
+      min: Math.min(...ranges.map(range => range.min!)),
+      max: Math.max(...ranges.map(range => range.max!)),
+    };
+  }
+
+  public setBordersAndLabelsVisible(visible: boolean): void {
+    this.showLayerBorders = visible;
+    this.syncLayerVisibilityForCurrentResolution();
   }
 
   public async selectDataLayer(id: string): Promise<VisualizationOptions> {
@@ -3724,12 +3750,12 @@ class HiCViewAndLayersManager {
 
     for (const layer of this.layersHolder.contigBordersLayers) {
       const layerResolution = Number(layer.get("bpResolution"));
-      layer.setVisible(layerResolution === activeVectorResolution);
+      layer.setVisible(this.showLayerBorders !== false && layerResolution === activeVectorResolution);
     }
 
     for (const layer of this.layersHolder.scaffoldBordersLayers) {
       const layerResolution = Number(layer.get("bpResolution"));
-      layer.setVisible(layerResolution === activeVectorResolution);
+      layer.setVisible(this.showLayerBorders !== false && layerResolution === activeVectorResolution);
     }
 
     for (const layer of this.layersHolder.contigTranslocationArrowsLayers) {
@@ -3742,7 +3768,7 @@ class HiCViewAndLayersManager {
 
     for (const layer of this.layersHolder.annotationLayers) {
       const layerResolution = Number(layer.get("bpResolution"));
-      layer.setVisible(layerResolution === activeVectorResolution);
+      layer.setVisible(this.showLayerBorders !== false && layerResolution === activeVectorResolution);
     }
     this.applyLayerScopeExtent(this.activeAxisScopeExtent);
     this.refreshVisibleBuiltinVectorSources();

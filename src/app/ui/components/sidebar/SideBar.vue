@@ -49,23 +49,11 @@
       open.
     </div>
     <div id="upper-block" v-show="!sidebarCollapsed">
-      <button
-        v-if="props.mapManager"
-        type="button"
-        ref="layersToggle"
-        class="layers-block-toggle"
-        :aria-expanded="layersBlockExpanded"
-        aria-controls="layers-block"
-        @click="toggleLayersBlock"
-      >
-        <i
-          aria-hidden="true"
-          :class="
-            layersBlockExpanded ? 'bi bi-chevron-down' : 'bi bi-chevron-right'
-          "
-        ></i>
-        Borders &amp; labels
-      </button>
+      <LayerStack v-if="props.mapManager" ref="layerStack" :manager="props.mapManager"
+        :borders-expanded="layersBlockExpanded" :borders-visible="bordersVisible"
+        @toggle-borders="toggleLayersBlock" @toggle-border-visibility="toggleBorderVisibility"
+        @select="activeSidebarPanel = 'visualization'">
+        <template #borders>
       <div
         id="layers-block"
         v-if="props.mapManager"
@@ -92,6 +80,9 @@
         >
         </LayerComponent>
       </div>
+
+        </template>
+      </LayerStack>
 
       <div v-if="props.mapManager" class="sidebar-panel-selector px-2 py-2">
         <div class="btn-group w-100" role="group" aria-label="Sidebar content">
@@ -144,8 +135,9 @@
       <div v-if="props.mapManager" class="sidebar-panel-content"
         :class="{ 'sidebar-panel-content--visualization': activeSidebarPanel === 'visualization' }">
         <template v-if="activeSidebarPanel === 'visualization'">
+          <LayerSettings v-if="stack.enabled && stack.selected" :key="stack.selected.id" :layer="stack.selected" :manager="props.mapManager" />
           <div
-            v-if="showLayerSelector"
+            v-if="!stack.enabled && showLayerSelector"
             class="visualization-source-selector px-2 pt-2"
           >
             <label v-if="secondaryAttached" class="small d-block mb-2">
@@ -320,13 +312,13 @@
               </option>
             </select>
           </div>
-          <VisualziationSettingsEditor :map-manager="props.mapManager" />
+          <VisualziationSettingsEditor v-if="!stack.enabled || stack.selected?.assembly" :map-manager="props.mapManager" />
 
           <!-- <div id="color-range" v-if="props.mapManager">
             <ContrastSelector :map-manager="props.mapManager" />
           </div> -->
 
-          <div id="saved-visual-settings">
+          <div v-if="!stack.enabled || stack.selected?.assembly" id="saved-visual-settings">
             <SavedVisualOptions
               :map-manager="props.mapManager"
             ></SavedVisualOptions>
@@ -351,6 +343,9 @@
 import { ContactMapManager } from "@/app/core/mapmanagers/ContactMapManager";
 import AssemblyHistory from "../AssemblyHistory.vue";
 import LayerComponent from "@/app/ui/components/sidebar/LayerComponent.vue";
+import LayerStack from "./LayerStack.vue";
+import LayerSettings from "./LayerSettings.vue";
+import { useLayersStore } from "@/app/stores/layersStore";
 import SavedLocations from "@/app/ui/components/sidebar/SavedLocations.vue";
 import {
   computed,
@@ -378,6 +373,7 @@ import { ColorTranslator } from "colortranslator";
 import { useMatrixViewStore } from "@/app/stores/matrixViewStore";
 
 const stylesStore = useStyleStore();
+const stack = useLayersStore();
 const matrixViewStore = useMatrixViewStore();
 const activeSidebarPanel = ref<"visualization" | "entities" | "history">(
   "visualization"
@@ -402,14 +398,17 @@ function writeLayoutFlag(key: string, value: boolean): void {
 }
 // New users on a narrow window start with the panel hidden so the map has the room. A choice made
 // once is remembered and wins.
-const layersToggle = ref<HTMLButtonElement | null>(null);
+const layerStack = ref<InstanceType<typeof LayerStack> | null>(null);
+const bordersVisible = ref(true);
+function toggleBorderVisibility() {
+  bordersVisible.value = !bordersVisible.value;
+  props.mapManager?.viewAndLayersManager.setBordersAndLabelsVisible(bordersVisible.value);
+}
 async function showMapLayers(): Promise<void> {
   sidebarCollapsed.value = false;
-  layersBlockExpanded.value = true;
   writeLayoutFlag("hict.sidebar.collapsed", false);
-  writeLayoutFlag("hict.sidebar.layersExpanded", true);
   await nextTick();
-  layersToggle.value?.focus();
+  layerStack.value?.openPanel();
 }
 function showEditHistory(): void {
   sidebarCollapsed.value = false;
@@ -429,6 +428,12 @@ onUnmounted(() =>
   window.removeEventListener("hict:show-edit-history", showEditHistory)
 );
 onMounted(() => window.addEventListener("hict:show-map-layers", showMapLayers));
+async function openAddLayerMenu() {
+  await showMapLayers();
+  layerStack.value?.toggleAdd();
+}
+onMounted(() => window.addEventListener("hict:add-layer-menu", openAddLayerMenu));
+onUnmounted(() => window.removeEventListener("hict:add-layer-menu", openAddLayerMenu));
 onUnmounted(() =>
   window.removeEventListener("hict:show-map-layers", showMapLayers)
 );

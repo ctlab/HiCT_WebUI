@@ -121,6 +121,7 @@
       @keydown.self="zoomFromKeyboard"
     >
       <DotplotRegionOutlines v-if="props.mapManager" :key="managerKey" :map-manager="props.mapManager" />
+      <LayerLegend v-if="props.mapManager" />
     </div>
     <div
       class="zoom-slider-overlay"
@@ -132,6 +133,7 @@
 </template>
 
 <script setup lang="ts">
+import LayerLegend from "../components/sidebar/LayerLegend.vue";
 import { ActiveTool } from "@/app/core/mapmanagers/HiCViewAndLayersManager";
 import "ol/ol.css";
 import { useSessionStore } from "@/app/stores/sessionStore";
