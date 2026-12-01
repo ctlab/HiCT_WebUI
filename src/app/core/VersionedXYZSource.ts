@@ -126,6 +126,15 @@ class VersionedXYZContactMapSource extends XYZ {
     return this.pixelRevision;
   }
 
+  public backingPixelRatio(deviceRatio: number, viewResolution: number): number {
+    // At this zoom a CSS pixel is already much smaller than a matrix cell.
+    // Avoid the extra canvas raster work while keeping figure capture at full DPI.
+    const cellSize = this.getTileGrid()?.getResolution(0) ?? 0;
+    return deviceRatio > 1 && cellSize >= viewResolution * 4 &&
+      !this.layersManager.figureRenderCaptureId && !this.layersManager.mapManager.isExporting
+      ? 1 : deviceRatio;
+  }
+
   public override getTile(
     z: number,
     x: number,

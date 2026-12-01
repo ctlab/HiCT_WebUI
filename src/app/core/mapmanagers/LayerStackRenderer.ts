@@ -34,7 +34,9 @@ class StackTile extends TileLayer<VersionedXYZContactMapSource> {
     if (!frame || !source) return super.render(frame, target);
     const state = frame.layerStatesArray[frame.layerIndex];
     const { center, rotation, resolution, projection } = frame.viewState;
-    const view = [...center, rotation, resolution, frame.pixelRatio, ...frame.size];
+    const pixelRatio = source.backingPixelRatio(frame.pixelRatio, resolution);
+    const oversampled = pixelRatio < frame.pixelRatio;
+    const view = [...center, rotation, resolution, frame.pixelRatio, pixelRatio, ...frame.size];
     const appearance = [state.opacity, this.get("blend"), ...(state.extent ?? [])];
     const uid = getUid(source);
     const painted = this.painted;
@@ -47,7 +49,14 @@ class StackTile extends TileLayer<VersionedXYZContactMapSource> {
       frame.wantedTiles[uid] = painted.tileWant;
       return painted.element;
     }
-    const element = super.render(frame, target);
+    const paintFrame = oversampled ? { ...frame, pixelRatio } : frame;
+    const element = super.render(paintFrame, target);
+    frame.animate ||= paintFrame.animate;
+    const canvas = element?.firstElementChild;
+    if (canvas instanceof HTMLCanvasElement) {
+      const interpolation = oversampled ? "pixelated" : "";
+      if (canvas.style.imageRendering !== interpolation) canvas.style.imageRendering = interpolation;
+    }
     this.painted = element ? {
       element, source, revision: source.getRevision(), pixels: source.loadedPixelRevision, projection, view, appearance,
       tileUse: frame.usedTiles[uid] ?? {}, tileWant: frame.wantedTiles[uid] ?? {},
