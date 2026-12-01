@@ -103,8 +103,9 @@ export class LayerStackRenderer {
       const sequence = baseDisplay && !comparison;
       const levels = set && this.manager.getEnabledResolutionTuples(set);
       const isPlot = layerState.kind === "DOTPLOT" || layerState.kind === "MODDOTPLOT";
-      const selectLevel = projected && isPlot ? selectProjectedPlotResolution : selectNearestResolution;
-      const native = levels?.length ? selectLevel(levels, resolution) : nativePrimary;
+      const native = !levels?.length ? nativePrimary : projected && isPlot
+        ? selectProjectedPlotResolution(levels, resolution, nativePrimary.pixelResolution)
+        : selectNearestResolution(levels, resolution);
       const size = sequence
         ? (this.manager.mapManager.contigDimensionHolder.prefix_sum_bp.at(-1) ?? 0) / coordinateBaseBp
         : projected || comparison || layerState.assembly

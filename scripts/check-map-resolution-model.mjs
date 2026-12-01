@@ -400,14 +400,15 @@ assert.throws(() => selectNearestResolution([], 5), /No resolutions/);
 
 const finePlot = buildSourceResolutionDescriptorSet(
   "SECONDARY",
-  [15, 60, 240, 960, 1000, 2000],
-  [16000000, 4000000, 1000000, 250000, 240000, 120000],
+  [15, 60, 240, 960, 1000, 2000, 5000],
+  [16000000, 4000000, 1000000, 250000, 240000, 120000, 48000],
   1000
 );
-const projectedPlot = target =>
-  selectProjectedPlotResolution(finePlot.resolutionTuples, target / 1000).bpResolution;
-assert.deepEqual([0.05, 2, 15, 29, 60, 77.9415, 240, 480, 960, 1000, 1001, 2001].map(projectedPlot),
-  [15, 15, 15, 60, 60, 240, 240, 960, 960, 1000, 2000, 2000]);
+const projectedPlot = (target, primary) =>
+  selectProjectedPlotResolution(finePlot.resolutionTuples, target / 1000, primary / 1000).bpResolution;
+assert.deepEqual([0.05, 2, 15, 29, 60, 77.9415, 240, 480, 960, 1000, 1001]
+  .map(target => projectedPlot(target, 1000)), [15, 15, 15, 60, 60, 240, 240, 960, 960, 1000, 1000]);
+assert.equal(projectedPlot(2197.5, 2000), 2000, "Use the shared level in the full-map overview");
 
 // Borrelia has empty coarse pyramid levels; keep enough bins to show useful detail.
 assert.equal(
