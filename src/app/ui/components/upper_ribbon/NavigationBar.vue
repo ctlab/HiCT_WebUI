@@ -2225,8 +2225,10 @@ function onOpenRenderingPipeline() {
   const singleTriangleGraph = layerStack.layers.length === 1
     && layerStack.layers[0].pipelineMode !== "CUSTOM"
     && (triangleEditorMap === manager || requests.lastRenderPipelineConfig?.enabled === true);
-  renderingPipelineOpen.value = layerStack.usesRegisteredRenderer && !singleTriangleGraph ? "layers" : "triangles";
-  triangleEditorMap = renderingPipelineOpen.value === "triangles" ? manager : undefined;
+  const editLayers = !singleTriangleGraph && (layerStack.usesRegisteredRenderer || layerStack.layers.length === 1);
+  if (editLayers) layerStack.enabled = true;
+  renderingPipelineOpen.value = editLayers ? "layers" : "triangles";
+  triangleEditorMap = editLayers ? undefined : manager;
 }
 
 function onOpenWorkerDiagnostics() {

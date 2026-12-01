@@ -18,6 +18,16 @@ const requestDtoSource = readFileSync(
 
 const requiredMappings = [
   {
+    className: "GetRenderPipelineRequest",
+    dtoName: "GetRenderPipelineRequestDTO",
+    requestPath: "/render_pipeline/get",
+  },
+  {
+    className: "GetLayerRenderPipelineRequest",
+    dtoName: "GetRenderPipelineRequestDTO",
+    requestPath: "/render_pipeline/get?layers=true",
+  },
+  {
     className: "RemoteBlastRetrievalRequest",
     dtoName: "RemoteBlastRetrievalRequestDTO",
     requestPath: "/sequence/remote_blast/retrieve",

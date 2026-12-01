@@ -99,7 +99,7 @@ async function copyPath() {
 .layer-properties { display:grid; grid-template-columns: 112px minmax(0,1fr); align-items:center; gap:10px 12px; }
 .layer-properties > label { font-weight:600; color:#344054; }
 .layer-placement { justify-self:start; }
-.opacity-field { width:98px; flex-shrink:0; }
+.opacity-field { width:112px; flex-shrink:0; }
 .blend-mode { max-width:220px; }
 .layer-hint { grid-column:2; color:#667085; font-size:12px; }
 .min-width { min-width:0; }

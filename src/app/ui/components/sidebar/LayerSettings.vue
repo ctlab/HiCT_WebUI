@@ -79,14 +79,25 @@
             <option value="none">None</option><option value="file">Weights from file</option>
           </select>
         </label>
-        <label v-if="!stage || stage === 'Displayed signal'" class="layer-field">Displayed signal
-          <select v-model="signalMode" class="form-select form-select-sm">
-            <option value="OBSERVED">Observed</option><option value="EXPECTED">Expected</option>
-            <option value="OBSERVED_OVER_EXPECTED">Observed / Expected</option>
-          </select>
-        </label>
+        <template v-if="!stage || stage === 'Displayed signal'">
+          <div class="layer-field">
+            <strong>Displayed signal</strong>
+            <div class="scale-choice" role="group" aria-label="Displayed signal"
+              title="Values coloured on the map: Linear shows contacts as they are, Log2 shows log₂(1 + value).">
+              <button type="button" :aria-pressed="!logSignal" @click="logSignal = false">Linear</button>
+              <button type="button" :aria-pressed="logSignal" @click="logSignal = true">Log{{ logBase }}</button>
+            </div>
+          </div>
+          <label class="layer-field">Matrix values
+            <select v-model="signalMode" class="form-select form-select-sm">
+              <option value="OBSERVED">Observed</option>
+              <option value="EXPECTED">Expected</option>
+              <option value="OBSERVED_OVER_EXPECTED">Observed / Expected</option>
+            </select>
+          </label>
+        </template>
       </template>
-      <label v-if="stage === 'Normalization' && layer.kind === 'HIC'" class="layer-field">Log base
+      <label v-if="stage === 'Displayed signal' && layer.kind === 'HIC'" class="layer-field">Log base
         <input v-model.number="logBase" type="number" class="form-control form-control-sm" />
       </label>
       </fieldset>
@@ -105,8 +116,8 @@
             <option value="screen">Screen</option><option value="darken">Darken</option><option value="lighten">Lighten</option>
           </select>
         </label>
-        <label :disabled="custom" v-if="layer.kind === 'HIC'" class="layer-field">Log base
-          <input v-model.number="logBase" type="number" class="form-control form-control-sm" />
+        <label v-if="layer.kind === 'HIC'" class="layer-field">Log base
+          <input v-model.number="logBase" :disabled="custom" type="number" class="form-control form-control-sm" />
         </label>
         <fieldset class="threshold-grid" :disabled="custom">
           <label>Slider minimum<input v-model.number="sliderMin" type="number" step="any" class="form-control form-control-sm" /></label>
@@ -141,6 +152,7 @@ import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vu
 import type { ContactMapManager } from "@/app/core/mapmanagers/ContactMapManager";
 import type { LayerHalf } from "@/app/core/net/api/request";
 import { formatSignal } from "@/app/core/format/formatSignal";
+import { isValidLogBase } from "@/app/core/visualization/signalProfile";
 import VisualizationOptions, { type SignalDisplayMode } from "@/app/core/visualization/VisualizationOptions";
 import SimpleLinearGradient from "@/app/core/visualization/colormap/SimpleLinearGradient";
 import MultiStopGradient, { type GradientStop } from "@/app/core/visualization/colormap/MultiStopGradient";
@@ -186,7 +198,8 @@ const upper = ref(props.layer.kind === "MODDOTPLOT" ? 100 : 1);
 const sliderMin = ref<number | "">("");
 const sliderMax = ref<number | "">("");
 const logScale = ref(false);
-const logBase = ref(0);
+const logBase = ref(2);
+const logSignal = ref(false);
 const weights = ref<"file" | "none">("none");
 const signalMode = ref<SignalDisplayMode>("OBSERVED");
 const gamma = ref(1);
@@ -209,7 +222,7 @@ const appliedOptions = shallowRef<VisualizationOptions>();
 const colorSpan = computed(() => Number.isFinite(upper.value - lower.value) && upper.value > lower.value
   ? upper.value - lower.value : 1);
 const canApply = computed(() => !custom.value && !!options.value && Number.isFinite(lower.value) && Number.isFinite(upper.value)
-  && upper.value > lower.value && Number.isFinite(logBase.value) && logBase.value !== 1);
+  && upper.value > lower.value && (props.layer.kind !== "HIC" || isValidLogBase(logBase.value)));
 
 function readOptions(value: VisualizationOptions, fromPreset = false) {
   const gradient = value.colormap;
@@ -227,7 +240,9 @@ function readOptions(value: VisualizationOptions, fromPreset = false) {
   }
   weights.value = value.applyCoolerWeights ? "file" : "none";
   signalMode.value = value.signalDisplayMode;
-  logBase.value = value.preLogBase;
+  const savedLogBase = Math.abs(value.postLogBase);
+  logBase.value = isValidLogBase(savedLogBase) ? savedLogBase : 2;
+  logSignal.value = isValidLogBase(value.postLogBase);
   appliedOptions.value = value;
   if (fromPreset) manualView.value = undefined;
 }
@@ -385,8 +400,10 @@ async function apply() {
         curveData.value, curveMode.value);
   applying.value = true;
   try {
+    const postLogBase = props.layer.kind === "HIC"
+      ? (logSignal.value ? logBase.value : -logBase.value) : previous?.postLogBase ?? 0;
     await props.manager.viewAndLayersManager.setLayerVisualization(props.layer.id,
-      new VisualizationOptions(sequence.value ? 0 : logBase.value, previous?.postLogBase ?? 0,
+      new VisualizationOptions(previous?.preLogBase ?? 0, postLogBase,
         !sequence.value && weights.value === "file", previous?.resolutionScaling, previous?.resolutionLinearScaling,
         gradient, previous?.autoThresholdEnabled, previous?.autoThresholdQuantile, sequence.value ? "OBSERVED" : signalMode.value,
         previous?.coolerWeightsNaNPolicy, previous?.coolerWeightsHaveNaNs, previous?.coolerWeightsNaNCount, previous?.diagonalMask));

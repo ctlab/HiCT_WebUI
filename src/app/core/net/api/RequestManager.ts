@@ -153,6 +153,7 @@ import {
   GetServerStatisticsRequest,
   SetNativeProcessingEnabledRequest,
   GetRenderPipelineRequest,
+  GetLayerRenderPipelineRequest,
   SetRenderPipelineRequest,
   ResetRenderPipelineRequest,
 } from "./request";
@@ -1924,7 +1925,8 @@ class RequestManager {
   public async getRenderPipelineConfig(layers = false): Promise<Record<string, unknown>> {
     const revision = this.renderPipelineRevision;
     const session = this.workspaceVersion?.session;
-    const response = await this.sendRequest(new GetRenderPipelineRequest(layers));
+    const request = layers ? new GetLayerRenderPipelineRequest() : new GetRenderPipelineRequest();
+    const response = await this.sendRequest(request);
     const config = response.data as Record<string, unknown>;
     if (
       !layers && revision === this.renderPipelineRevision &&

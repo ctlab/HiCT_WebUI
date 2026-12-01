@@ -173,7 +173,7 @@ const height = ref(236);
 try { height.value = Math.max(88, Math.min(560, Number(localStorage.getItem("hict.ui.layers.height")) || 236)); } catch {}
 
 watch(() => stack.layers.length, (count) => {
-  if (count) stack.enabled = true;
+  if (count > 1) stack.enabled = true;
 }, { immediate: true });
 
 function openPanel() { list.value?.focus(); }
@@ -217,11 +217,15 @@ async function addResult(id: string) {
   catch (error) { reportFailure("Add dotplot layer", error); }
 }
 function select(id: string) {
+  stack.enabled = true;
   stack.select(id);
   emit("select");
   void props.manager.viewAndLayersManager.selectDataLayer(id).catch(error => reportFailure("Select layer", error));
 }
-function show(layer: DataLayer) { stack.update(layer.id, { visible: !layer.visible }); }
+function show(layer: DataLayer) {
+  stack.enabled = true;
+  stack.update(layer.id, { visible: !layer.visible });
+}
 function cancelOpening() { openingToken++; opening.value = ""; }
 
 async function attach(path: string, previous?: DataLayer, index = Math.max(0, selectedIndex.value)) {
@@ -427,7 +431,10 @@ async function finishRename() {
   } catch (error) { reportFailure("Rename layer", error); }
 }
 function properties(layer: DataLayer) { editor.value = { ...layer }; }
-function preview(value: DataLayer) { stack.update(value.id, value); }
+function preview(value: DataLayer) {
+  stack.enabled = true;
+  stack.update(value.id, value);
+}
 function cancelProperties() {
   if (editor.value) stack.update(editor.value.id, editor.value);
   editor.value = undefined;

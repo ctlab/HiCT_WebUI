@@ -68,6 +68,7 @@ import {
   GetNativeProcessingStatusRequest,
   SetNativeProcessingEnabledRequest,
   GetRenderPipelineRequest,
+  GetLayerRenderPipelineRequest,
   SetRenderPipelineRequest,
   ResetRenderPipelineRequest,
   GetFastaForSelectionRequest,
@@ -371,6 +372,7 @@ abstract class HiCTAPIRequestDTO<
         return new SetNativeProcessingEnabledRequestDTO(
           entity as SetNativeProcessingEnabledRequest
         );
+      case entity instanceof GetLayerRenderPipelineRequest:
       case entity instanceof GetRenderPipelineRequest:
         return new GetRenderPipelineRequestDTO(entity);
       case entity instanceof SetRenderPipelineRequest:
@@ -433,6 +435,9 @@ abstract class HiCTAPIRequestDTO<
 
   private static toDTOByRequestPath(entity: HiCTAPIRequest) {
     switch (entity.requestPath) {
+      case "/render_pipeline/get":
+      case "/render_pipeline/get?layers=true":
+        return new GetRenderPipelineRequestDTO(entity);
       case "/sequence/remote_blast/retrieve":
         return new RemoteBlastRetrievalRequestDTO(
           entity as RemoteBlastRetrievalRequest
