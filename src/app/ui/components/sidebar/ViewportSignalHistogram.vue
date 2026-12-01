@@ -101,7 +101,7 @@
       <button
         type="button"
         class="range-text-button"
-        :disabled="loading || !result"
+        :disabled="loading || !shownRange"
         @click="fit"
       >
         Fit levels
@@ -113,13 +113,13 @@
         {{ status }}<template v-if="diagonalMask?.enabled"> · diagonal ±{{ formatLength(diagonalMask.distanceBp) }} ignored</template>
       </span>
       <div
-        v-if="result"
+        v-if="shownRange"
         class="histogram-range text-muted"
         role="group"
         aria-label="Visible signal range"
       >
-        {{ formatSignalCompact(result.min) }} –
-        {{ formatSignalCompact(result.max) }}
+        {{ formatSignalCompact(shownRange.min) }} –
+        {{ formatSignalCompact(shownRange.max) }}
       </div>
       <button
         v-if="error"
@@ -157,6 +157,7 @@ import {
   viewportHistogramBins,
   viewportLevels,
 } from "@/app/core/visualization/viewportHistogram";
+import { histogramQuantile, type FiniteRange } from "@/app/core/visualization/tileSignalRange";
 type Endpoint = "lower" | "upper";
 const props = defineProps<{
   transfer?: string;
@@ -164,6 +165,7 @@ const props = defineProps<{
   curveEndpoints?: Readonly<Record<Endpoint, number>>;
   diagonalMask?: Readonly<DiagonalMask>;
   manager?: ContactMapManager;
+  layerId?: string;
   source: "PRIMARY" | "SECONDARY";
   expression?: Record<string, unknown>;
   derived: boolean;
@@ -311,6 +313,12 @@ function endPoint(event: PointerEvent) {
   activeEndpoint.value = undefined;
 }
 const result = shallowRef<SignalHistogram>();
+const layerRange = shallowRef<FiniteRange>();
+const shownRange = computed(() => {
+  const range = props.layerId ? layerRange.value : result.value;
+  return range && range.min != null && range.max != null
+    ? { min: range.min, max: range.max, count: range.count } : undefined;
+});
 const loading = ref(false),
   error = ref("");
 let controller: AbortController | undefined,
@@ -325,30 +333,42 @@ function rasterKey(): string {
   return source instanceof TileSource ? source.getKey() : "";
 }
 function invalidate() {
+  if (props.layerId) return;
   ++generation;
   controller?.abort();
   result.value = undefined;
   loading.value = true;
 }
 function onRasterRendered() {
-  if (publishedRasterKey !== rasterKey()) void refresh();
+  if (props.layerId || publishedRasterKey !== rasterKey()) void refresh();
 }
-const binned = computed(() =>
-  result.value
-    ? viewportHistogramBins(
-        result.value.values,
-        props.min,
-        props.max,
-        props.position
-      )
-    : undefined
-);
+const binned = computed(() => {
+  if (!props.layerId) return result.value ? viewportHistogramBins(
+    result.value.values, props.min, props.max, props.position) : undefined;
+  const range = layerRange.value;
+  if (!range?.histogram || !(props.max > props.min)) return;
+  const { minExponent, zeros, buckets } = range.histogram;
+  const counts = Array<number>(64).fill(0);
+  let below = 0, above = 0;
+  function add(value: number, count: number) {
+    const position = props.position(value);
+    if (position < props.min) below += count;
+    else if (position > props.max) above += count;
+    else counts[Math.min(63, Math.floor(64 * (position - props.min) / (props.max - props.min)))] += count;
+  }
+  if (zeros > 0) add(0, zeros);
+  for (const [bucket, count] of buckets) {
+    const midpoint = 2 ** (Math.floor(bucket / 4) + minExponent) * (1 + (bucket % 4 + 0.5) / 4);
+    add(Math.max(range.min ?? 0, Math.min(range.max ?? midpoint, midpoint)), count);
+  }
+  return { counts, below, above, zeros, nonfinite: 0 };
+});
 const curve = computed(() =>
   binned.value ? histogramCurve(binned.value.counts) : ""
 );
 function outsidePercent(side: "below" | "above"): number {
   const bins = binned.value;
-  const count = result.value?.values.length ?? 0;
+  const count = props.layerId ? (layerRange.value?.count ?? 0) : (result.value?.values.length ?? 0);
   if (!bins || count <= bins.nonfinite) return 0;
   return Math.round(100 * bins[side] / (count - bins.nonfinite));
 }
@@ -372,7 +392,9 @@ const marks = computed(() =>
     }))
 );
 const status = computed(() =>
-  loading.value
+  props.layerId ? (shownRange.value
+    ? `Visible area · ${shownRange.value.count.toLocaleString()} values`
+    : "No visible values") : loading.value
     ? "Updating viewport…"
     : error.value ||
       (result.value
@@ -395,7 +417,21 @@ const description = computed(() => {
   }. Curve height uses square-root counts.`;
 });
 function fit() {
-  if (!result.value || loading.value) return;
+  if (loading.value) return;
+  if (props.layerId) {
+    const range = shownRange.value;
+    if (!range) return;
+    const histogram = layerRange.value?.histogram;
+    const lower = Math.max(range.min, histogramQuantile(histogram, 0.005, { includeZeros: true }) ?? range.min);
+    const upper = Math.min(range.max, histogramQuantile(histogram, 0.995, { includeZeros: true }) ?? range.max);
+    if (upper > lower) emit("levels", lower, upper);
+    else {
+      const levels = viewportLevels(Float32Array.of(range.min, range.max), props.oe);
+      emit("levels", levels.lower, levels.upper);
+    }
+    return;
+  }
+  if (!result.value) return;
   const levels = viewportLevels(result.value.values, props.oe);
   emit("levels", levels.lower, levels.upper);
 }
@@ -406,6 +442,11 @@ async function refresh() {
   result.value = undefined;
   error.value = "";
   const manager = props.manager;
+  if (props.layerId) {
+    layerRange.value = manager?.viewAndLayersManager.getLayerVisibleSignalHistogram(props.layerId);
+    loading.value = false;
+    return;
+  }
   if (!manager || manager.isDisposed || (!props.derived && !props.expression)) {
     loading.value = false;
     return;

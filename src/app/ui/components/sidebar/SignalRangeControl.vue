@@ -1,4 +1,7 @@
 <template>
+  <div v-if="$slots.histogram && histogramFirst" class="range-histogram">
+    <slot name="histogram" />
+  </div>
   <div
     ref="rail"
     class="signal-range"
@@ -68,7 +71,7 @@
       @pointerdown.stop="startPoint($event, index)"
     ></button>
   </div>
-  <div v-if="$slots.histogram" class="range-histogram">
+  <div v-if="$slots.histogram && !histogramFirst" class="range-histogram">
     <slot name="histogram" />
   </div>
 </template>
@@ -94,6 +97,7 @@ const props = defineProps<{
   midpoint?: number;
   midpointText?: string;
   gradient?: string;
+  histogramFirst?: boolean;
 }>();
 const emit = defineEmits<{
   (event: "lower" | "upper" | "midpoint", value: number): void;

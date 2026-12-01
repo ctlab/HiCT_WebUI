@@ -313,13 +313,13 @@
               </option>
             </select>
           </div>
-          <VisualziationSettingsEditor v-if="!stack.usesRegisteredRenderer || stack.selected?.assembly" :map-manager="props.mapManager" />
+          <VisualziationSettingsEditor v-if="!stack.usesRegisteredRenderer" :map-manager="props.mapManager" />
 
           <!-- <div id="color-range" v-if="props.mapManager">
             <ContrastSelector :map-manager="props.mapManager" />
           </div> -->
 
-          <div v-if="!stack.usesRegisteredRenderer || stack.selected?.assembly" id="saved-visual-settings">
+          <div v-if="!stack.usesRegisteredRenderer" id="saved-visual-settings">
             <SavedVisualOptions
               :map-manager="props.mapManager"
             ></SavedVisualOptions>

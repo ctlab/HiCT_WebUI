@@ -27,6 +27,7 @@ export type VisualizationPresetAction =
 
 export interface SessionVisualizationPreset {
   option_id: number;
+  layerKind?: "HIC" | "DOTPLOT" | "MODDOTPLOT" | "COMPARISON";
   options?: Record<string, unknown>;
   backgroundColor?: string;
   name: string;

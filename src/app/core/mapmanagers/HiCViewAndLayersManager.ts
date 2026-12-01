@@ -2494,6 +2494,17 @@ class HiCViewAndLayersManager {
     useLayersStore().update(id, changes);
   }
 
+  public getLayerVisibleSignalHistogram(id: string) {
+    const layer = this.layerStack?.layerFor(id);
+    const source = layer?.getSource();
+    const size = this.mapManager.getMap().getSize();
+    if (!layer?.getVisible() || !source || !size) return;
+    const signals = source.loadedViewportSignals(this.view.calculateExtent(size));
+    const resolution = layer.get("bpResolution") as number;
+    const range = aggregateTileSignals(signals, id, resolution, undefined);
+    return range?.processed.count ? range.processed : range?.raw.count ? range.raw : undefined;
+  }
+
   public getLayerVisibleSignalRange(id: string): { min: number; max: number } | undefined {
     const map = this.mapManager.getMap();
     const size = map.getSize();

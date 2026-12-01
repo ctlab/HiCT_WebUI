@@ -44,7 +44,11 @@ import { prepareColorFraction, type CurveMode } from "@/app/core/visualization/c
 const PROJECTED_TILE_CACHE_BYTES = 48 * 1024 * 1024;
 
 type SignalExtrema = { min: number; max: number };
-type TileResponseStatistics = { signals?: TileSignals; layerSignalRange?: SignalExtrema };
+type TileResponseStatistics = {
+  signals?: TileSignals;
+  nativeSignals?: TileSignals;
+  layerSignalRange?: SignalExtrema;
+};
 
 class VersionedXYZContactMapSource extends XYZ {
   protected sourceVersion: number;
@@ -101,6 +105,7 @@ class VersionedXYZContactMapSource extends XYZ {
         !this.layerRequest &&
         uiSettingsStore.binaryTileTransportEnabled &&
         useVisualizationOptionsStore().signalDisplayMode === "OBSERVED" &&
+        useVisualizationOptionsStore().colormap.colormapType === "SimpleLinearGradient" &&
         this.sourceName === "PRIMARY" &&
         !this.layersManager.hasSecondarySource()
       ) {
@@ -184,12 +189,14 @@ class VersionedXYZContactMapSource extends XYZ {
   }
 
   public loadedViewportSignals(extent: number[]): TileSignals[] {
-    return this.loadedViewportStatistics(extent).flatMap(({ signals }) => signals ? [signals] : []);
+    return this.loadedViewportStatistics(extent).flatMap(({ signals, nativeSignals }) =>
+      signals ? [signals] : nativeSignals ? [nativeSignals] : []);
   }
 
   public loadedViewportLayerRanges(extent: number[]): SignalExtrema[] {
-    return this.loadedViewportStatistics(extent).flatMap(({ layerSignalRange, signals }) => {
-      const range = layerSignalRange ?? signals?.processed[0]?.range ?? signals?.raw;
+    return this.loadedViewportStatistics(extent).flatMap(({ layerSignalRange, signals, nativeSignals }) => {
+      const stats = signals ?? nativeSignals;
+      const range = layerSignalRange ?? stats?.processed[0]?.range ?? stats?.raw;
       if (range?.min == null || range.max == null || !Number.isFinite(range.min) || !Number.isFinite(range.max)) {
         return [];
       }

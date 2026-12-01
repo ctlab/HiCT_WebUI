@@ -5,55 +5,82 @@
       <span>Settings for</span><b :title="layer.displayName">{{ layer.displayName }}</b>
       <span class="ms-auto">{{ layerKind(layer) }}</span>
     </div>
-    <div v-if="stack.usesRegisteredRenderer" class="d-flex justify-content-between align-items-center gap-2">
-      <strong>Shown</strong>
-      <div class="hict-place" role="group" aria-label="Shown">
-        <button v-for="half in layerHalves" :key="half.id" type="button" :aria-pressed="layer.half === half.id"
-          :class="{ on: layer.half === half.id }" @click="placement(half.id)">{{ half.short }}</button>
+    <template v-if="stack.usesRegisteredRenderer">
+      <div class="d-flex justify-content-between align-items-center gap-2">
+        <strong>Shown</strong>
+        <div class="hict-place" role="group" aria-label="Shown">
+          <button v-for="half in layerHalves" :key="half.id" type="button" :aria-pressed="layer.half === half.id"
+            :class="{ on: layer.half === half.id }" @click="placement(half.id)">{{ half.short }}</button>
+        </div>
       </div>
-    </div>
-    <label v-if="stack.usesRegisteredRenderer && !sequence" class="hict-opacity">
-      <span>Opacity</span>
-      <input type="range" min="0" max="100" class="form-range" :value="percent" @input="opacity" aria-label="Opacity" />
-      <span>{{ percent }}%</span>
-    </label>
-    <template v-if="!layer.assembly && stack.usesRegisteredRenderer">
-      <div class="fw-semibold">{{ layer.kind === 'MODDOTPLOT' ? "Identity range (%)" : "Color range" }}</div>
-      <div class="d-flex gap-2">
-        <label class="min-width">Lower<input type="number" step="any" class="form-control" v-model.number="lower" @change="apply" /></label>
-        <label class="min-width">Upper<input type="number" step="any" class="form-control" v-model.number="upper" @change="apply" /></label>
+      <div class="fw-semibold">{{ layer.kind === "MODDOTPLOT" ? "Identity range (%)" : "Color range" }}</div>
+      <div class="threshold-grid">
+        <label>Lower<input v-model.number="lower" aria-label="Lower signal threshold" type="number" step="any" class="form-control form-control-sm"
+          @keydown.enter="apply" /></label>
+        <label>Upper<input v-model.number="upper" aria-label="Upper signal threshold" type="number" step="any" class="form-control form-control-sm"
+          @keydown.enter="apply" /></label>
       </div>
-      <div class="layer-gradient" :style="{ background: gradient }"></div>
-      <div v-if="!sequence && layer.kind === 'HIC'" class="d-flex align-items-center justify-content-between">
-        <small>This layer · visible area</small>
-        <button class="btn btn-sm btn-link" @click="fit">Fit levels</button>
-      </div>
-      <template v-if="sequence">
-        <label class="layer-field">Palette
-          <select v-model="palette" class="form-select form-select-sm" @change="apply">
-            <option v-if="layer.kind === 'MODDOTPLOT'">Viridis</option>
-            <option>Red</option><option>Blue</option>
-          </select>
-        </label>
-        <label class="layer-field">Region outlines <input v-model="showOutlines" class="form-check-input" type="checkbox" /></label>
-      </template>
-      <template v-else-if="layer.kind === 'HIC'">
+      <SignalRangeControl histogram-first
+        :min="viewMin" :max="viewMax" :lower="position(lower)" :upper="position(upper)"
+        :lower-text="formatSignal(lower)" :upper-text="formatSignal(upper)"
+        :lower-color="stops[0].color.RGBA" :upper-color="stops[stops.length - 1].color.RGBA"
+        :gradient="railGradient" :points="controlPoints.map(point => point.position)"
+        @lower="setLower" @upper="setUpper" @point="editPoint" @remove="removePoint"
+      >
+        <template #histogram>
+          <ViewportSignalHistogram
+            :manager="manager" :layer-id="layer.id" source="PRIMARY" :derived="false"
+            :oe="signalMode === 'OBSERVED_OVER_EXPECTED'" :context="layer.id"
+            :min="viewMin" :max="viewMax" :view-from="view.from" :view-to="view.to"
+            :view-minimum="axis.minimum" :view-mode="manualView ? 'manual' : 'auto'"
+            :lower="position(lower)" :upper="position(upper)" :position="position"
+            :transfer="transferPolyline" :control-points="controlPoints"
+            :curve-endpoints="{ lower: curve.start, upper: curve.end }"
+            @levels="fit" @edit="editPoint" @edit-endpoint="editEndpoint" @remove="removePoint"
+            @view="setView" @fit-view="fitView" @whole-data="manualView = undefined"
+            @zoom-view="zoomView" @pan-view="panView"
+          >
+            <div class="slider-spacing">
+              <span>Slider scale</span>
+              <div class="scale-choice" role="group" aria-label="Slider scale" title="Spacing of the slider and histogram only. The map colours do not change.">
+                <button type="button" :aria-pressed="!logScale" @click="setScale(false)">Linear</button>
+                <button type="button" :aria-pressed="logScale" @click="setScale(true)">Log</button>
+              </div>
+            </div>
+          </ViewportSignalHistogram>
+        </template>
+      </SignalRangeControl>
+
+      <label class="layer-field">Colours
+        <select class="form-select form-select-sm" aria-label="Colours" :value="palette" @change="choosePalette">
+          <option v-for="name in paletteNames" :key="name">{{ name }}</option>
+          <option value="Custom">{{ palette === "Custom" ? "Custom" : "Custom…" }}</option>
+        </select>
+      </label>
+      <GradientStopEditor v-if="palette === 'Custom'" :stops="stops" @update="setStops" />
+      <label class="layer-field">
+        Transparent below Lower
+        <input v-model="transparentBelow" type="checkbox" class="form-check-input" @change="updatedStops = true" />
+      </label>
+      <label v-if="sequence" class="layer-field">
+        Region outlines <input v-model="showOutlines" class="form-check-input" type="checkbox" />
+      </label>
+      <template v-if="layer.kind === 'HIC'">
         <label class="layer-field">Normalization
-          <select class="form-select form-select-sm" v-model="weights" @change="apply">
+          <select v-model="weights" class="form-select form-select-sm">
             <option value="none">None</option><option value="file">Weights from file</option>
           </select>
         </label>
         <label class="layer-field">Displayed signal
-          <select class="form-select form-select-sm" v-model="signalMode" @change="apply">
-            <option value="OBSERVED">Observed</option>
-            <option value="EXPECTED">Expected</option>
+          <select v-model="signalMode" class="form-select form-select-sm">
+            <option value="OBSERVED">Observed</option><option value="EXPECTED">Expected</option>
             <option value="OBSERVED_OVER_EXPECTED">Observed / Expected</option>
           </select>
         </label>
       </template>
       <AdvancedSection :dialog-id="`map-layer-${layer.kind.toLowerCase()}`"
-        :hint="sequence ? 'opacity, blend mode' : 'blend mode, slider scale, log base'">
-        <label v-if="sequence" class="hict-opacity">
+        :hint="layer.kind === 'HIC' ? 'opacity, blend mode, log base, slider limits' : 'opacity, blend mode, slider limits'">
+        <label class="hict-opacity">
           <span>Opacity</span><input type="range" min="0" max="100" class="form-range" :value="percent"
             @input="opacity" aria-label="Opacity" /><span>{{ percent }}%</span>
         </label>
@@ -64,60 +91,253 @@
           </select>
         </label>
         <label v-if="layer.kind === 'HIC'" class="layer-field">Log base
-          <input v-model.number="logBase" min="0" type="number" class="form-control form-control-sm" @change="apply" />
+          <input v-model.number="logBase" type="number" class="form-control form-control-sm" />
         </label>
+        <div class="threshold-grid">
+          <label>Slider minimum<input v-model.number="sliderMin" type="number" step="any" class="form-control form-control-sm" /></label>
+          <label>Slider maximum<input v-model.number="sliderMax" type="number" step="any" class="form-control form-control-sm" /></label>
+        </div>
       </AdvancedSection>
+      <button type="button" class="btn btn-primary btn-sm layer-apply" :disabled="!canApply || applying" @click="apply">
+        {{ applying ? "Applying…" : "Apply" }}
+      </button>
+      <div class="preset-actions">
+        <select class="form-select form-select-sm" aria-label="Visualization preset" @change="loadPreset">
+          <option value="">Choose a preset…</option>
+          <option v-for="preset in kindPresets" :key="preset.option_id" :value="preset.option_id">{{ preset.name }}</option>
+        </select>
+        <button type="button" class="btn btn-sm btn-outline-primary" :aria-expanded="managePresets"
+          @click="managePresets = !managePresets">Manage…</button>
+      </div>
+      <div v-if="managePresets" class="preset-actions">
+        <input v-model="presetName" class="form-control form-control-sm" aria-label="Preset name" placeholder="Preset name"
+          @keydown.enter.prevent="savePreset" />
+        <button type="button" class="btn btn-sm btn-outline-primary" :disabled="!presetName.trim() || !options"
+          @click="savePreset">Save</button>
+      </div>
     </template>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ColorTranslator } from "colortranslator";
-import { computed, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
 import type { ContactMapManager } from "@/app/core/mapmanagers/ContactMapManager";
 import type { LayerHalf } from "@/app/core/net/api/request";
+import { formatSignal } from "@/app/core/format/formatSignal";
 import VisualizationOptions, { type SignalDisplayMode } from "@/app/core/visualization/VisualizationOptions";
 import SimpleLinearGradient from "@/app/core/visualization/colormap/SimpleLinearGradient";
+import MultiStopGradient, { type GradientStop } from "@/app/core/visualization/colormap/MultiStopGradient";
+import {
+  colorAtLayerStop, colorsForLayerPreset, layerColorPresets, sameLayerGradientStops, stopsForLayerGradient,
+  type LayerColorPreset,
+} from "@/app/core/visualization/colormap/layerColorMaps";
+import {
+  buildCurve, curveParts, logarithmicPosition, MAX_CURVE_POINTS, prepareColorFraction, valueFractionFromLog, type CurveMode,
+} from "@/app/core/visualization/colorMidpoint";
+import { histogramScale, validHistogramView, type HistogramRange } from "@/app/core/visualization/histogramView";
+import { deserializeVisualizationOptions, serializeVisualizationOptions } from "@/app/core/visualization/presetCatalog";
 import { useDotplotResultsStore } from "@/app/stores/dotplotResultsStore";
 import { useLayersStore, type DataLayer, type LayerBlend } from "@/app/stores/layersStore";
+import { useSessionStore } from "@/app/stores/sessionStore";
 import { reportFailure } from "@/app/ui/reportFailure";
 import AdvancedSection from "../common/AdvancedSection.vue";
+import GradientStopEditor from "./GradientStopEditor.vue";
+import SignalRangeControl from "./SignalRangeControl.vue";
+import ViewportSignalHistogram from "./ViewportSignalHistogram.vue";
 import { layerHalves, layerKind, layerSwatch } from "./layerLabels";
 
 const props = defineProps<{ layer: DataLayer; manager: ContactMapManager }>();
 const stack = useLayersStore();
+const session = useSessionStore();
 const dotplots = useDotplotResultsStore();
 const outlineKey = computed(() => props.layer.resultSetId ?? props.layer.id);
 const showOutlines = computed({
   get: () => dotplots.outlinesFor(outlineKey.value),
   set: (value: boolean) => dotplots.setLayerOutlines(outlineKey.value, value),
 });
-const lower = ref(0), upper = ref(1), logBase = ref(0);
+const sequence = computed(() => props.layer.kind === "DOTPLOT" || props.layer.kind === "MODDOTPLOT");
+const defaultPalette = props.layer.kind === "DOTPLOT" ? "Black" :
+  props.layer.kind === "MODDOTPLOT" ? "Blue–Yellow–Red" : "Red";
+const paletteNames = Object.keys(layerColorPresets) as LayerColorPreset[];
+const palette = ref<LayerColorPreset | "Custom">(defaultPalette);
+const stops = shallowRef<readonly GradientStop[]>(colorsForLayerPreset(defaultPalette));
+const updatedStops = ref(false);
+const transparentBelow = ref(sequence.value);
+const lower = ref(props.layer.kind === "MODDOTPLOT" ? 80 : 0);
+const upper = ref(props.layer.kind === "MODDOTPLOT" ? 100 : 1);
+const sliderMin = ref<number | "">("");
+const sliderMax = ref<number | "">("");
+const logScale = ref(false);
+const logBase = ref(0);
 const weights = ref<"file" | "none">("none");
 const signalMode = ref<SignalDisplayMode>("OBSERVED");
-const palette = ref("Red");
-const sequence = computed(() => props.layer.kind === "DOTPLOT" || props.layer.kind === "MODDOTPLOT");
+const gamma = ref(1);
+const curveData = ref<number[]>();
+const curveMode = ref<CurveMode>();
 const percent = computed(() => Math.round(props.layer.opacity * 100));
 const options = computed(() => stack.visualization[props.layer.id]);
-const paletteColors: Record<string, [string, string]> = {
-  Viridis: ["#44015400", "#fde725"], Red: ["#ffffff00", "#a70327"], Blue: ["#ffffff00", "#2563eb"],
-};
-const gradient = computed(() => palette.value === "Viridis"
-  ? "linear-gradient(90deg,#440154,#3b528b,#21918c,#5ec962,#fde725)"
-  : `linear-gradient(90deg,${paletteColors[palette.value].join(",")})`);
+const applying = ref(false);
+const presetName = ref("");
+const managePresets = ref(false);
+const kindPresets = computed(() => session.savedVisualizationPresets.filter(preset => preset.layerKind === props.layer.kind));
+const curve = computed(() => curveParts(curveData.value));
+const transfer = computed(() => prepareColorFraction(gamma.value, curveData.value, curveMode.value));
+const manualView = ref<HistogramRange>();
+const nativeRange = ref<HistogramRange>();
+const appliedOptions = shallowRef<VisualizationOptions>();
+const colorSpan = computed(() => Number.isFinite(upper.value - lower.value) && upper.value > lower.value
+  ? upper.value - lower.value : 1);
+const canApply = computed(() => !!options.value && Number.isFinite(lower.value) && Number.isFinite(upper.value)
+  && upper.value > lower.value && Number.isFinite(logBase.value) && logBase.value !== 1);
 
-watch(options, (value) => {
-  if (!value) return;
-  if (value.colormap instanceof SimpleLinearGradient) {
-    lower.value = value.colormap.minSignal;
-    upper.value = value.colormap.maxSignal;
-    palette.value = value.colormap.palette === "viridis" ? "Viridis"
-      : value.colormap.endColorRGBA.HEX.toLowerCase() === "#2563eb" ? "Blue" : "Red";
+function readOptions(value: VisualizationOptions, fromPreset = false) {
+  const gradient = value.colormap;
+  if (gradient instanceof SimpleLinearGradient || gradient instanceof MultiStopGradient) {
+    lower.value = gradient.minSignal;
+    upper.value = gradient.maxSignal;
+    gamma.value = gradient.gamma;
+    curveData.value = gradient.curve?.slice();
+    curveMode.value = gradient.curveMode;
+    stops.value = stopsForLayerGradient(gradient);
+    palette.value = gradient instanceof SimpleLinearGradient && gradient.palette === "viridis" ? "Viridis"
+      : paletteNames.find(name => sameLayerGradientStops(stops.value, colorsForLayerPreset(name))) ?? "Custom";
+    transparentBelow.value = gradient instanceof MultiStopGradient ? gradient.transparentBelowLower : sequence.value;
+    updatedStops.value = false;
   }
   weights.value = value.applyCoolerWeights ? "file" : "none";
   signalMode.value = value.signalDisplayMode;
   logBase.value = value.preLogBase;
-}, { immediate: true });
+  appliedOptions.value = value;
+  if (fromPreset) manualView.value = undefined;
+}
+
+watch(options, value => { if (value) readOptions(value); }, { immediate: true });
+onMounted(() => {
+  props.manager.getMap().on("rendercomplete", readNativeRange);
+  readNativeRange();
+  if (stack.usesRegisteredRenderer && !options.value)
+    void props.manager.viewAndLayersManager.selectDataLayer(props.layer.id).catch(error => reportFailure("Read layer settings", error));
+});
+
+onBeforeUnmount(() => props.manager.getMap().un("rendercomplete", readNativeRange));
+
+function readNativeRange() {
+  const range = props.manager.viewAndLayersManager.getLayerVisibleSignalRange(props.layer.id);
+  if (!range || !(range.max > range.min)) return;
+  if (nativeRange.value?.from !== range.min || nativeRange.value?.to !== range.max)
+    nativeRange.value = { from: range.min, to: range.max };
+}
+const domain = computed(() => {
+  const lo = Number.isFinite(lower.value) ? lower.value : 0;
+  const hi = Number.isFinite(upper.value) && upper.value > lo ? upper.value : lo + 1;
+  const from = typeof sliderMin.value === "number" && Number.isFinite(sliderMin.value)
+    ? Math.min(sliderMin.value, lo) : Math.min(nativeRange.value?.from ?? lo, lo);
+  const to = typeof sliderMax.value === "number" && sliderMax.value > from && Number.isFinite(sliderMax.value)
+    ? Math.max(sliderMax.value, hi) : Math.max(nativeRange.value?.to ?? hi, hi);
+  return { from, to };
+});
+const axis = computed(() => histogramScale(domain.value, logScale.value));
+const view = computed(() => manualView.value ?? domain.value);
+const position = (value: number) => axis.value.position(value);
+const viewMin = computed(() => position(view.value.from));
+const viewMax = computed(() => position(view.value.to));
+const signalFraction = (value: number) => (value - lower.value) / colorSpan.value;
+const sliderCoordinate = (fraction: number) => position(lower.value + fraction * colorSpan.value);
+const withinView = (p: number) => (p - viewMin.value) / (viewMax.value - viewMin.value);
+
+const controlPoints = computed(() => curve.value.interior.map(point => {
+  const fraction = curveMode.value === "smooth-log" ? valueFractionFromLog(point.x) : point.x;
+  const p = sliderCoordinate(fraction);
+  return { position: p, x: withinView(p), y: point.y };
+}));
+const transferPolyline = computed(() => Array.from({ length: 65 }, (_, index) => {
+  const fraction = index / 64;
+  const p = viewMin.value + fraction * (viewMax.value - viewMin.value);
+  return `${1000 * fraction},${64 * (1 - transfer.value(signalFraction(axis.value.value(p))))}`;
+}).join(" "));
+const railGradient = computed(() => {
+  const samples = Array.from({ length: 33 }, (_, index) => {
+    const fraction = index / 32;
+    const signal = axis.value.value(viewMin.value + fraction * (viewMax.value - viewMin.value));
+    const color = transparentBelow.value && signal < lower.value ? "transparent"
+      : colorAtLayerStop(stops.value, transfer.value(signalFraction(signal))).RGBA;
+    return `${color} ${100 * fraction}%`;
+  });
+  return `linear-gradient(to right,${samples.join(",")})`;
+});
+
+function setScale(log: boolean) {
+  logScale.value = log;
+  manualView.value = undefined;
+}
+function setView(next: HistogramRange) {
+  if (validHistogramView(next, axis.value.minimum)) manualView.value = next;
+}
+function fitView() {
+  if (upper.value > lower.value) manualView.value = { from: lower.value, to: upper.value };
+}
+function zoomView(anchor: number, steps: number) {
+  const pivot = viewMin.value + anchor * (viewMax.value - viewMin.value);
+  const ratio = Math.pow(1.15, steps);
+  setView({ from: axis.value.value(pivot + (viewMin.value - pivot) * ratio),
+    to: axis.value.value(pivot + (viewMax.value - pivot) * ratio) });
+}
+function panView(fraction: number) {
+  const delta = (viewMax.value - viewMin.value) * fraction;
+  setView({ from: axis.value.value(viewMin.value + delta), to: axis.value.value(viewMax.value + delta) });
+}
+
+function setLower(p: number) { lower.value = Math.min(axis.value.value(p), upper.value - colorSpan.value * .000001); }
+function setUpper(p: number) { upper.value = Math.max(axis.value.value(p), lower.value + colorSpan.value * .000001); }
+function fit(lo: number, hi: number) {
+  readNativeRange();
+  if (Number.isFinite(lo) && Number.isFinite(hi) && hi > lo) {
+    lower.value = lo;
+    upper.value = hi;
+  }
+}
+
+function editEndpoint(side: "lower" | "upper", output: number) {
+  const { start, end, interior } = curve.value;
+  curveData.value = buildCurve(side === "lower" ? output : start, side === "upper" ? output : end, interior);
+}
+function editPoint(index: number, p: number, output?: number) {
+  const { start, end, interior } = curve.value;
+  if (index < 0 && interior.length >= MAX_CURVE_POINTS - 2) return;
+  const mode = curveData.value === undefined ? (logScale.value ? "smooth-log" : "smooth-value") : curveMode.value;
+  let input = signalFraction(axis.value.value(p));
+  if (mode === "smooth-log") input = logarithmicPosition(input);
+  const points = interior.slice();
+  if (index < 0) {
+    if (input <= 0 || input >= 1 || points.some(point => Math.abs(point.x - input) < .001)) return;
+    points.push({ x: input, y: output ?? .5 });
+    points.sort((a, b) => a.x - b.x);
+  } else {
+    const point = points[index];
+    if (!point) return;
+    const lo = (points[index - 1]?.x ?? 0) + .001;
+    const hi = (points[index + 1]?.x ?? 1) - .001;
+    if (lo > hi) return;
+    points[index] = { x: Math.max(lo, Math.min(hi, input)), y: output ?? point.y };
+  }
+  curveData.value = buildCurve(start, end, points);
+  curveMode.value = mode;
+}
+function removePoint(index: number) {
+  const { start, end, interior } = curve.value;
+  curveData.value = buildCurve(start, end, interior.filter((_, i) => i !== index));
+}
+function choosePalette(event: Event) {
+  const name = (event.target as HTMLSelectElement).value as LayerColorPreset | "Custom";
+  palette.value = name;
+  if (name !== "Custom") stops.value = colorsForLayerPreset(name);
+  updatedStops.value = true;
+}
+function setStops(value: GradientStop[]) {
+  stops.value = value;
+  palette.value = "Custom";
+  updatedStops.value = true;
+}
 
 function opacity(event: Event) { stack.update(props.layer.id, { opacity: Number((event.target as HTMLInputElement).value) / 100 }); }
 function blend(event: Event) { stack.update(props.layer.id, { blend: (event.target as HTMLSelectElement).value as LayerBlend }); }
@@ -132,14 +352,17 @@ async function placement(half: LayerHalf) {
     reportFailure("Change layer placement", error);
   }
 }
+
 async function apply() {
-  if (!Number.isFinite(lower.value) || !Number.isFinite(upper.value) || upper.value <= lower.value) return;
-  if (logBase.value === 1 || logBase.value < 0) return;
-  const previous = options.value;
-  const [start, end] = paletteColors[palette.value];
-  const curve = previous?.colormap instanceof SimpleLinearGradient ? previous.colormap : undefined;
-  const gradient = new SimpleLinearGradient(new ColorTranslator(start), new ColorTranslator(end), lower.value, upper.value,
-    curve?.gamma, curve?.curve, curve?.curveMode, palette.value === "Viridis" ? "viridis" : undefined);
+  if (!canApply.value || applying.value) return;
+  const previous = appliedOptions.value ?? options.value;
+  const existing = previous?.colormap;
+  const gradient = existing instanceof SimpleLinearGradient && !updatedStops.value
+    ? new SimpleLinearGradient(existing.startColorRGBA, existing.endColorRGBA, lower.value, upper.value,
+        gamma.value, curveData.value, curveMode.value, existing.palette)
+    : new MultiStopGradient(stops.value, lower.value, upper.value, transparentBelow.value, gamma.value,
+        curveData.value, curveMode.value);
+  applying.value = true;
   try {
     await props.manager.viewAndLayersManager.setLayerVisualization(props.layer.id,
       new VisualizationOptions(sequence.value ? 0 : logBase.value, previous?.postLogBase ?? 0,
@@ -147,17 +370,29 @@ async function apply() {
         gradient, previous?.autoThresholdEnabled, previous?.autoThresholdQuantile, sequence.value ? "OBSERVED" : signalMode.value,
         previous?.coolerWeightsNaNPolicy, previous?.coolerWeightsHaveNaNs, previous?.coolerWeightsNaNCount, previous?.diagonalMask));
   } catch (error) { reportFailure("Apply layer settings", error); }
+  finally { applying.value = false; }
 }
-function fit() {
-  const range = props.manager.viewAndLayersManager.getLayerVisibleSignalRange(props.layer.id);
-  if (!range || range.max <= range.min) return;
-  lower.value = range.min;
-  upper.value = range.max;
-  void apply();
+function savePreset() {
+  const value = options.value;
+  const name = presetName.value.trim();
+  if (!value || !name) return;
+  const values = session.savedVisualizationPresets;
+  const option_id = Math.max(0, ...values.map(preset => preset.option_id)) + 1;
+  session.setSavedVisualizationPresets([...values, { option_id, name, layerKind: props.layer.kind,
+    options: serializeVisualizationOptions(value) }]);
+  presetName.value = "";
+}
+function loadPreset(event: Event) {
+  const select = event.target as HTMLSelectElement;
+  const preset = kindPresets.value.find(item => String(item.option_id) === select.value);
+  if (!preset?.options) return;
+  try { readOptions(deserializeVisualizationOptions(preset.options), true); }
+  catch (error) { reportFailure("Read layer preset", error); }
 }
 </script>
 
 <style scoped>
+
 .layer-settings { display:flex; flex-direction:column; gap:9px; padding:8px 12px; color:#344054; font-size:13px; }
 .hict-layer-settings-head { display:flex; align-items:center; gap:8px; font-size:12.5px; color:#475467; background:#f9fafb; border:1px solid #eaecf0; border-radius:8px; padding:7px 9px; }
 .hict-layer-settings-head .sw { width:14px; height:14px; flex:0 0 14px; border-radius:3px; border:1px solid #344054; }
@@ -169,6 +404,13 @@ function fit() {
 .hict-opacity .form-range { flex:1; min-width:40px; }
 .layer-field { display:flex; align-items:center; justify-content:space-between; gap:12px; }
 .layer-field .form-select,.layer-field .form-control { max-width:170px; }
-.layer-gradient { height:12px; border:1px solid #d0d5dd; border-radius:4px; }
+.threshold-grid { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 12px; }
+.slider-spacing { display: flex; align-items: center; gap: 7px; }
+.scale-choice { display: inline-flex; gap: 1px; border: 1px solid #d0d5dd; padding: 2px;
+  background: #f2f4f7; border-radius: 6px; }
+.scale-choice button { border: 0; border-radius: 4px; padding: 3px 6px; color: #475467; background: transparent; }
+.scale-choice button[aria-pressed="true"] { color: var(--hict-primary); background: white; font-weight: 600; }
+.layer-apply { width: 100%; min-height: 32px; }
+.preset-actions { display: flex; gap: 6px; min-width: 0; }
 .min-width { min-width:0; }
 </style>

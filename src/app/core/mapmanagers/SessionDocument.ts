@@ -131,9 +131,23 @@ function visualization(
         cmap.colormapType,
         `${path}.colormap.colormapType`,
         actionPreset
-          ? ["SimpleLinearGradient", "Unknown"]
-          : ["SimpleLinearGradient"]
+          ? ["SimpleLinearGradient", "MultiStopGradient", "Unknown"]
+          : ["SimpleLinearGradient", "MultiStopGradient"]
       );
+    if (cmap.colormapType === "MultiStopGradient") {
+      const stopPath = `${path}.colormap.stops`;
+      if (!Array.isArray(cmap.stops) || cmap.stops.length < 2 || cmap.stops.length > 5)
+        invalid(stopPath, "expected two to five gradient stops");
+      let previous = -1;
+      for (const [index, entry] of (cmap.stops as unknown[]).entries()) {
+        const stop = record(entry, `${stopPath}[${index}]`);
+        if (typeof stop.position !== "number" || !(stop.position >= 0 && stop.position <= 1 && stop.position > previous))
+          invalid(`${stopPath}[${index}].position`, "expected an increasing position in [0,1]");
+        previous = stop.position as number;
+        color(stop.colorRGBAString, `${stopPath}[${index}].colorRGBAString`);
+      }
+      booleans(cmap, `${path}.colormap`, ["transparentBelowLower"]);
+    }
     for (const key of ["startColorRGBAString", "endColorRGBAString"])
       if (key in cmap) color(cmap[key], `${path}.colormap.${key}`);
     ordered(cmap, `${path}.colormap`, "minSignal", "maxSignal");
@@ -252,6 +266,8 @@ export function validateSessionLibraries(
       } else {
         if (typeof item.name !== "string")
           invalid(`${path}.name`, "expected a string");
+        if ("layerKind" in item)
+          choice(item.layerKind, `${path}.layerKind`, ["HIC", "DOTPLOT", "MODDOTPLOT", "COMPARISON"]);
         if ("options" in item)
           visualization(item.options, `${path}.options`, "action" in item);
         if ("backgroundColor" in item)

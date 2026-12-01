@@ -241,14 +241,6 @@ async function attach(path: string, previous?: DataLayer, index = Math.max(0, se
     }
     prior.splice(index, 0, source.id);
     stack.reorder(prior);
-    if (!previous && source.kind === "MODDOTPLOT" && source.compatibility?.sharedReference !== false) {
-      const palette = new SimpleLinearGradient(new ColorTranslator("#44015400"), new ColorTranslator("#fde725"),
-        80, 100, 1, undefined, undefined, "viridis");
-      try {
-        await props.manager.viewAndLayersManager.setLayerVisualization(source.id,
-          new VisualizationOptions(0, 0, false, false, false, palette));
-      } catch (error) { reportFailure("Apply layer palette", error); }
-    }
     select(source.id);
     if (!previous && source.kind === "HIC" && source.compatibility?.sharedReference !== false) void fitNewContactLayer(source.id);
     return source;

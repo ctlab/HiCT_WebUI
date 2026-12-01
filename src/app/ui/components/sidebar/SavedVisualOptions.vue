@@ -106,9 +106,7 @@ import { ContactMapManager } from "@/app/core/mapmanagers/ContactMapManager";
 import { Ref, ref, shallowRef, triggerRef, onMounted, watch } from "vue";
 import SavedVisualOptionsElement from "./SavedVisualOptionsElement.vue";
 import VisualizationOptions from "@/app/core/visualization/VisualizationOptions";
-import { validatedDiagonalMask } from "@/app/core/visualization/diagonalMask";
 import SimpleLinearGradient from "@/app/core/visualization/colormap/SimpleLinearGradient";
-import Colormap from "@/app/core/visualization/colormap/Colormap";
 import type { TrackStylePresetBundle } from "@/app/core/tracks/TrackStylePreset";
 import { useVisualizationOptionsStore } from "@/app/stores/visualizationOptionsStore";
 import { storeToRefs } from "pinia";
@@ -119,10 +117,14 @@ import defaultOptions from "@/app/core/visualization/colormap/default_options.js
 import { useSessionStore } from "@/app/stores/sessionStore";
 import { validateSessionLibraries } from "@/app/core/mapmanagers/SessionDocument";
 import type { VisualizationPresetAction } from "@/app/stores/sessionStore";
-import { parseVisualizationPresetAction } from "@/app/core/visualization/presetCatalog";
+import {
+  deserializeVisualizationOptions,
+  getVisualizationSignalThresholds as extractSignalThresholds,
+  parseVisualizationPresetAction,
+  serializeVisualizationOptions,
+} from "@/app/core/visualization/presetCatalog";
 import {
   captureRenderPipelinePreset,
-  snapshotColorToRGBA,
   parseRenderPipelinePreset,
   type RenderPipelinePreset,
 } from "@/app/core/visualization/renderPipelinePreset";
@@ -198,7 +200,7 @@ function bumpSavedOptions() {
 }
 
 function nextOptionId(): number {
-  let maxId = -1;
+  let maxId = Math.max(-1, ...sessionStore.savedVisualizationPresets.map(preset => preset.option_id));
   savedOptions.value.forEach((v) => {
     if (v.option_id > maxId) maxId = v.option_id;
   });
@@ -334,12 +336,12 @@ function syncSessionStore() {
       renderPipeline: v.renderPipeline,
     })
   );
-  sessionStore.setSavedVisualizationPresets(values);
+  sessionStore.setSavedVisualizationPresets([...sessionStore.savedVisualizationPresets.filter(preset => preset.layerKind), ...values]);
 }
 
 function loadFromSessionStore() {
   syncingFromSession.value = true;
-  const presets = sessionStore.savedVisualizationPresets;
+  const presets = sessionStore.savedVisualizationPresets.filter(preset => !preset.layerKind);
   savedOptions.value.clear();
   presets.forEach((opt, idx) => {
     const id = opt.option_id ?? idx;
@@ -376,7 +378,7 @@ watch(
       action: v.action,
       renderPipeline: v.renderPipeline,
     }));
-    const next = sessionStore.savedVisualizationPresets;
+    const next = sessionStore.savedVisualizationPresets.filter(preset => !preset.layerKind);
     if (JSON.stringify(current) !== JSON.stringify(next)) {
       loadFromSessionStore();
     }
@@ -519,160 +521,6 @@ function importJSONResults(jsonPreResult: unknown) {
     bumpSavedOptions();
     pendingThresholds.forEach(applySignalThresholds);
   }
-}
-
-function serializeVisualizationOptions(
-  options: VisualizationOptions
-): Record<string, unknown> {
-  const cmap = options.colormap;
-  if (cmap instanceof SimpleLinearGradient) {
-    return {
-      preLogBase: options.preLogBase,
-      postLogBase: options.postLogBase,
-      applyCoolerWeights: options.applyCoolerWeights ?? false,
-      resolutionScaling: options.resolutionScaling ?? false,
-      resolutionLinearScaling: options.resolutionLinearScaling ?? false,
-      autoThresholdEnabled: options.autoThresholdEnabled ?? false,
-      autoThresholdQuantile: options.autoThresholdQuantile ?? 0.995,
-      signalDisplayMode: options.signalDisplayMode ?? "OBSERVED",
-      coolerWeightsNaNPolicy:
-        options.coolerWeightsNaNPolicy ?? "REPLACE_NANS_WITH_ONE",
-      diagonalMask: options.diagonalMask,
-      colormap: {
-        colormapType: cmap.colormapType,
-        startColorRGBAString: cmap.startColorRGBA.RGBA,
-        endColorRGBAString: cmap.endColorRGBA.RGBA,
-        minSignal: cmap.minSignal,
-        maxSignal: cmap.maxSignal,
-        ...(cmap.curve ? { curve: cmap.curve } : {}),
-        ...(cmap.curveMode ? { curveMode: cmap.curveMode } : {}),
-        ...(cmap.gamma !== 1 ? { gamma: cmap.gamma } : {}),
-      },
-    };
-  }
-  return {
-    preLogBase: options.preLogBase,
-    postLogBase: options.postLogBase,
-    applyCoolerWeights: options.applyCoolerWeights ?? false,
-    resolutionScaling: options.resolutionScaling ?? false,
-    resolutionLinearScaling: options.resolutionLinearScaling ?? false,
-    autoThresholdEnabled: options.autoThresholdEnabled ?? false,
-    autoThresholdQuantile: options.autoThresholdQuantile ?? 0.995,
-    signalDisplayMode: options.signalDisplayMode ?? "OBSERVED",
-    coolerWeightsNaNPolicy:
-      options.coolerWeightsNaNPolicy ?? "REPLACE_NANS_WITH_ONE",
-    diagonalMask: options.diagonalMask,
-    colormap: {
-      colormapType: options.colormap?.colormapType ?? "Unknown",
-    },
-  };
-}
-
-function deserializeVisualizationOptions(
-  raw: Record<string, unknown>
-): VisualizationOptions {
-  const preLogBase = typeof raw.preLogBase === "number" ? raw.preLogBase : -1;
-  const postLogBase =
-    typeof raw.postLogBase === "number" ? raw.postLogBase : 10;
-  const applyCoolerWeights =
-    typeof raw.applyCoolerWeights === "boolean"
-      ? raw.applyCoolerWeights
-      : false;
-  const resolutionScaling =
-    typeof raw.resolutionScaling === "boolean" ? raw.resolutionScaling : false;
-  const resolutionLinearScaling =
-    typeof raw.resolutionLinearScaling === "boolean"
-      ? raw.resolutionLinearScaling
-      : false;
-  let cmapRaw = isRecord(raw.colormap) ? raw.colormap : {};
-  if (cmapRaw.type === "SimpleLinearGradient") {
-    cmapRaw = {
-      ...cmapRaw,
-      colormapType: "SimpleLinearGradient",
-      startColorRGBAString: snapshotColorToRGBA(cmapRaw.startColor),
-      endColorRGBAString: snapshotColorToRGBA(cmapRaw.endColor),
-    };
-  }
-  const cmapType =
-    typeof cmapRaw.colormapType === "string" ? cmapRaw.colormapType : "Unknown";
-  let cmap: Colormap;
-  if (cmapType === "SimpleLinearGradient") {
-    const startColor =
-      typeof cmapRaw.startColorRGBAString === "string"
-        ? cmapRaw.startColorRGBAString
-        : "rgba(0,255,0,0.0)";
-    const endColor =
-      typeof cmapRaw.endColorRGBAString === "string"
-        ? cmapRaw.endColorRGBAString
-        : "rgba(0,96,0,1.0)";
-    const minSignal =
-      typeof cmapRaw.minSignal === "number" ? cmapRaw.minSignal : 0;
-    const maxSignal =
-      typeof cmapRaw.maxSignal === "number" ? cmapRaw.maxSignal : 1;
-    let startCt: ColorTranslator;
-    let endCt: ColorTranslator;
-    try {
-      startCt = new ColorTranslator(startColor, { legacyCSS: true });
-    } catch {
-      startCt = new ColorTranslator("rgba(0,255,0,0.0)", { legacyCSS: true });
-    }
-    try {
-      endCt = new ColorTranslator(endColor, { legacyCSS: true });
-    } catch {
-      endCt = new ColorTranslator("rgba(0,96,0,1.0)", { legacyCSS: true });
-    }
-    cmap = new SimpleLinearGradient(
-      startCt,
-      endCt,
-      minSignal,
-      maxSignal,
-      cmapRaw.gamma === undefined ? 1 : Number(cmapRaw.gamma),
-      cmapRaw.curve,
-      cmapRaw.curveMode
-    );
-  } else {
-    cmap = new Colormap(cmapType);
-  }
-  return new VisualizationOptions(
-    preLogBase,
-    postLogBase,
-    applyCoolerWeights,
-    resolutionScaling,
-    resolutionLinearScaling,
-    cmap,
-    typeof raw.autoThresholdEnabled === "boolean"
-      ? raw.autoThresholdEnabled
-      : false,
-    typeof raw.autoThresholdQuantile === "number"
-      ? raw.autoThresholdQuantile
-      : 0.995,
-    raw.signalDisplayMode === "EXPECTED" ||
-    raw.signalDisplayMode === "OBSERVED_OVER_EXPECTED"
-      ? raw.signalDisplayMode
-      : "OBSERVED",
-    raw.coolerWeightsNaNPolicy === "DISABLE_WEIGHTS" ||
-    raw.coolerWeightsNaNPolicy === "REPLACE_NANS_WITH_ZERO" ||
-    raw.coolerWeightsNaNPolicy === "REPLACE_NANS_WITH_ONE"
-      ? raw.coolerWeightsNaNPolicy
-      : "REPLACE_NANS_WITH_ONE",
-    false,
-    0,
-    validatedDiagonalMask(raw.diagonalMask)
-  );
-}
-
-function extractSignalThresholds(options: VisualizationOptions): {
-  lowerSignalBound?: number;
-  upperSignalBound?: number;
-} {
-  const cmap = options.colormap;
-  if (cmap instanceof SimpleLinearGradient) {
-    return {
-      lowerSignalBound: cmap.minSignal,
-      upperSignalBound: cmap.maxSignal,
-    };
-  }
-  return {};
 }
 
 function applySignalThresholds(option: {

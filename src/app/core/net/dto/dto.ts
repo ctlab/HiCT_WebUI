@@ -33,6 +33,7 @@ import type {
 } from "../../domain/ScaffoldDescriptor";
 import Colormap from "../../visualization/colormap/Colormap";
 import SimpleLinearGradient from "../../visualization/colormap/SimpleLinearGradient";
+import MultiStopGradient from "../../visualization/colormap/MultiStopGradient";
 import { validatedDiagonalMask } from "../../visualization/diagonalMask";
 import VisualizationOptions, {
   type CoolerWeightsNaNPolicy,
@@ -386,6 +387,8 @@ class ColormapDTO extends InboundDTO<Colormap> {
           colormapType: e.colormapType,
           ...SimpleLinearGradientDTO.fromEntity(e as SimpleLinearGradient).json,
         });
+      case "MultiStopGradient":
+        return new ColormapDTO((e as MultiStopGradient).toWire());
       default:
         throw new Error("Unknown colormap type: " + e.colormapType);
     }
@@ -396,6 +399,8 @@ class ColormapDTO extends InboundDTO<Colormap> {
     switch (colormapType) {
       case "SimpleLinearGradient":
         return new SimpleLinearGradientDTO(this.json).toEntity();
+      case "MultiStopGradient":
+        return MultiStopGradient.fromWire(this.json);
       default:
         throw new Error("Unknown colormap type: " + colormapType);
     }

@@ -29,10 +29,12 @@ import VisualizationOptions from "./VisualizationOptions";
 import { validatedDiagonalMask } from "./diagonalMask";
 import {
   parseRenderPipelinePreset,
+  snapshotColorToRGBA,
   type RenderPipelinePreset,
 } from "./renderPipelinePreset";
 import Colormap from "./colormap/Colormap";
 import SimpleLinearGradient from "./colormap/SimpleLinearGradient";
+import MultiStopGradient from "./colormap/MultiStopGradient";
 import { ColorTranslator } from "colortranslator";
 
 export type VisualizationPresetRecord = {
@@ -93,31 +95,18 @@ export const serializeVisualizationOptions = (
   options: VisualizationOptions
 ): Record<string, unknown> => {
   const cmap = options.colormap;
-  if (cmap instanceof SimpleLinearGradient) {
-    return {
-      preLogBase: options.preLogBase,
-      postLogBase: options.postLogBase,
-      applyCoolerWeights: options.applyCoolerWeights ?? false,
-      resolutionScaling: options.resolutionScaling ?? false,
-      resolutionLinearScaling: options.resolutionLinearScaling ?? false,
-      autoThresholdEnabled: options.autoThresholdEnabled ?? false,
-      autoThresholdQuantile: options.autoThresholdQuantile ?? 0.995,
-      signalDisplayMode: options.signalDisplayMode ?? "OBSERVED",
-      coolerWeightsNaNPolicy:
-        options.coolerWeightsNaNPolicy ?? "REPLACE_NANS_WITH_ONE",
-      diagonalMask: options.diagonalMask,
-      colormap: {
-        colormapType: cmap.colormapType,
-        startColorRGBAString: cmap.startColorRGBA.RGBA,
-        endColorRGBAString: cmap.endColorRGBA.RGBA,
-        minSignal: cmap.minSignal,
-        maxSignal: cmap.maxSignal,
-        ...(cmap.curve ? { curve: cmap.curve } : {}),
-        ...(cmap.curveMode ? { curveMode: cmap.curveMode } : {}),
-        ...(cmap.gamma !== 1 ? { gamma: cmap.gamma } : {}),
-      },
-    };
-  }
+  const colormap = cmap instanceof MultiStopGradient ? cmap.toWire() :
+    cmap instanceof SimpleLinearGradient ? {
+      colormapType: cmap.colormapType,
+      startColorRGBAString: cmap.startColorRGBA.RGBA,
+      endColorRGBAString: cmap.endColorRGBA.RGBA,
+      minSignal: cmap.minSignal,
+      maxSignal: cmap.maxSignal,
+      ...(cmap.curve ? { curve: cmap.curve } : {}),
+      ...(cmap.curveMode ? { curveMode: cmap.curveMode } : {}),
+      ...(cmap.palette ? { palette: cmap.palette } : {}),
+      ...(cmap.gamma !== 1 ? { gamma: cmap.gamma } : {}),
+    } : { colormapType: cmap?.colormapType ?? "Unknown" };
   return {
     preLogBase: options.preLogBase,
     postLogBase: options.postLogBase,
@@ -130,9 +119,7 @@ export const serializeVisualizationOptions = (
     coolerWeightsNaNPolicy:
       options.coolerWeightsNaNPolicy ?? "REPLACE_NANS_WITH_ONE",
     diagonalMask: options.diagonalMask,
-    colormap: {
-      colormapType: options.colormap?.colormapType ?? "Unknown",
-    },
+    colormap,
   };
 };
 
@@ -172,7 +159,18 @@ export const deserializeVisualizationOptions = (
     raw.coolerWeightsNaNPolicy === "REPLACE_NANS_WITH_ONE"
       ? raw.coolerWeightsNaNPolicy
       : "REPLACE_NANS_WITH_ONE";
-  const cmapRaw = isRecord(raw.colormap) ? raw.colormap : {};
+  let cmapRaw = isRecord(raw.colormap) ? raw.colormap : {};
+  if (cmapRaw.type === "SimpleLinearGradient") {
+    cmapRaw = { ...cmapRaw, colormapType: "SimpleLinearGradient",
+      startColorRGBAString: snapshotColorToRGBA(cmapRaw.startColor),
+      endColorRGBAString: snapshotColorToRGBA(cmapRaw.endColor) };
+  } else if (cmapRaw.type === "MultiStopGradient" && Array.isArray(cmapRaw.stops)) {
+    const stops = cmapRaw.stops.map((stop: unknown) => {
+      if (!isRecord(stop)) throw new Error("Invalid saved gradient stop.");
+      return { position: stop.position, colorRGBAString: snapshotColorToRGBA(stop.color) };
+    });
+    cmapRaw = { ...cmapRaw, colormapType: "MultiStopGradient", stops };
+  }
   const cmapType =
     typeof cmapRaw.colormapType === "string" ? cmapRaw.colormapType : "Unknown";
   let cmap: Colormap;
@@ -196,8 +194,11 @@ export const deserializeVisualizationOptions = (
       maxSignal,
       cmapRaw.gamma === undefined ? 1 : Number(cmapRaw.gamma),
       cmapRaw.curve,
-      cmapRaw.curveMode
+      cmapRaw.curveMode,
+      cmapRaw.palette === "viridis" ? "viridis" : undefined
     );
+  } else if (cmapType === "MultiStopGradient") {
+    cmap = MultiStopGradient.fromWire(cmapRaw);
   } else {
     cmap = new Colormap(cmapType);
   }
@@ -225,7 +226,7 @@ export const getVisualizationSignalThresholds = (
   upperSignalBound?: number;
 } => {
   const cmap = options.colormap;
-  if (cmap instanceof SimpleLinearGradient) {
+  if (cmap instanceof SimpleLinearGradient || cmap instanceof MultiStopGradient) {
     return {
       lowerSignalBound: cmap.minSignal,
       upperSignalBound: cmap.maxSignal,
@@ -314,7 +315,7 @@ export const mergeVisualizationPresets = (
   sessionPresets: SessionVisualizationPreset[]
 ): VisualizationPresetRecord[] => {
   const builtins = loadBuiltinVisualizationPresets();
-  const session = sessionPresets.map((preset, index) =>
+  const session = sessionPresets.filter(preset => !preset.layerKind).map((preset, index) =>
     toPresetRecord(
       {
         option_id: preset.option_id ?? index,
