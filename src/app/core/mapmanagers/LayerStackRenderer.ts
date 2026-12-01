@@ -21,9 +21,19 @@ interface RenderedLayer {
   tileVersion: number;
 }
 
+interface RetainedTiles {
+  layerId: string;
+  source: VersionedXYZContactMapSource;
+  bytes: number;
+}
+
+const RETAINED_TILE_BYTES = 32 * 1024 * 1024;
+
 export class LayerStackRenderer {
   private readonly rendered = new Map<string, RenderedLayer>();
   private readonly resolutionSets = new Map<string, SourceResolutionDescriptorSet>();
+  private readonly retained = new Map<string, RetainedTiles>();
+  private retainedBytes = 0;
 
   constructor(private readonly manager: HiCViewAndLayersManager) {}
 
@@ -34,7 +44,40 @@ export class LayerStackRenderer {
     entry.layer.getSource()?.dispose();
     entry.layer.dispose();
     this.rendered.delete(id);
+    this.clearRetained(id);
     this.manager.tileActivity.remove(id);
+  }
+
+  private retainedKey(layerId: string, key: string, version: number): string {
+    return `${layerId}/${version}/${key}`;
+  }
+
+  private takeRetained(key: string): VersionedXYZContactMapSource | undefined {
+    const entry = this.retained.get(key);
+    if (!entry) return undefined;
+    this.retained.delete(key);
+    this.retainedBytes -= entry.bytes;
+    return entry.source;
+  }
+
+  private clearRetained(layerId: string): void {
+    for (const [key, entry] of this.retained) {
+      if (entry.layerId === layerId) this.takeRetained(key)?.dispose();
+    }
+  }
+
+  private retain(layerId: string, key: string, version: number, source: VersionedXYZContactMapSource): void {
+    const bytes = source.readyCacheSize();
+    if (!bytes || bytes > RETAINED_TILE_BYTES) {
+      source.dispose();
+      return;
+    }
+    this.retained.set(this.retainedKey(layerId, key, version), { layerId, source, bytes });
+    this.retainedBytes += bytes;
+    for (const oldest of this.retained.keys()) {
+      if (this.retainedBytes <= RETAINED_TILE_BYTES) break;
+      this.takeRetained(oldest)?.dispose();
+    }
   }
 
   public layerFor(id: string | undefined): StackTile | undefined {
@@ -132,26 +175,36 @@ export class LayerStackRenderer {
           className: `ol-layer hict-data-layer-${layerState.id}`,
         });
         layer.set("layerId", layerState.id);
+        let blendedContext: CanvasRenderingContext2D | undefined;
         layer.on("prerender", (event) => {
           const context = event.context;
           if (!(context instanceof CanvasRenderingContext2D)) return;
           const blend = layer.get("blend") as DataLayer["blend"];
-          context.save();
           // OpenLayers places grid/opacity combinations on separate canvases.
           // CSS combines those canvases and the canvas setting handles shared drawing.
-          context.globalCompositeOperation = blend === "normal" ? "source-over" : blend;
-          if (context.canvas.parentElement) context.canvas.parentElement.style.mixBlendMode = blend;
+          const style = context.canvas.parentElement?.style;
+          const cssMode = blend === "normal" ? "" : blend;
+          if (style && style.mixBlendMode !== cssMode) style.mixBlendMode = cssMode;
+          if (blend !== "normal") {
+            blendedContext = context;
+            context.save();
+            context.globalCompositeOperation = blend;
+          }
         });
-        layer.on("postrender", (event) => {
-          if (event.context instanceof CanvasRenderingContext2D) event.context.restore();
+        layer.on("postrender", () => {
+          blendedContext?.restore();
+          blendedContext = undefined;
         });
         entry = { layer, key: "", tileVersion };
         this.rendered.set(layerState.id, entry);
         map.addLayer(layer);
       }
       const layer = entry.layer;
+      if (entry.tileVersion !== tileVersion || reload) this.clearRetained(layerState.id);
       if (entry.key !== key) {
-        const tiles = new VersionedXYZContactMapSource(this.manager, native.imageSizeIndex,
+        const previous = layer.getSource();
+        const retained = this.takeRetained(this.retainedKey(layerState.id, key, tileVersion));
+        const tiles = retained ?? new VersionedXYZContactMapSource(this.manager, native.imageSizeIndex,
           bpResolution, layerState.assembly ? "PRIMARY" : "SECONDARY", {
             projection: this.manager.pixelProjection,
             tileGrid: new TileGrid({
@@ -162,9 +215,14 @@ export class LayerStackRenderer {
             interpolate: false,
           }, projected ? { bpResolution: nativePrimary.bpResolution, sampleFactor } : undefined,
           sequence, { id: layerState.id, half: layerState.half });
-        tiles.reloadWithVersion(tileVersion);
-        layer.getSource()?.dispose();
+        if (!retained) tiles.reloadWithVersion(tileVersion);
         layer.setSource(tiles);
+        if (previous) {
+          if (entry.tileVersion === tileVersion && !reload)
+            this.retain(layerState.id, entry.key, tileVersion, previous);
+          else
+            previous.dispose();
+        }
         entry.key = key;
         entry.tileVersion = tileVersion;
       } else if (entry.tileVersion !== tileVersion || reload) {

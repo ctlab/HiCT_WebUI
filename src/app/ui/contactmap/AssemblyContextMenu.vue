@@ -14,6 +14,9 @@
       @keydown="navigate"
     >
       <section v-if="!region && hasEntitySelection">
+        <button v-if="selectionAtPointer && !readOnly" role="menuitem" @click="reverseSelection">
+          Reverse selection
+        </button>
         <button role="menuitem" @click="isolate">
           Isolate view to selection
         </button>
@@ -28,6 +31,9 @@
         </div>
         <button role="menuitem" @click="zoomSelection">
           <i class="bi bi-fullscreen" aria-hidden="true"></i> Zoom to region
+        </button>
+        <button v-if="selectionAtPointer && !readOnly" role="menuitem" @click="reverseSelection">
+          Reverse selection
         </button>
         <button
           role="menuitem"
@@ -316,7 +322,6 @@ import type { ContactMapManager } from "@/app/core/mapmanagers/ContactMapManager
 import type { CoordinateFrame } from "@/app/core/mapmanagers/regionSelection";
 import { formatLength } from "@/app/core/format/formatSignal";
 import {
-  ReverseSelectionRangeRequest,
   UngroupContigsFromScaffoldRequest,
   MoveSelectionToDebrisRequest,
 } from "@/app/core/net/api/request";
@@ -355,6 +360,7 @@ const props = defineProps<{ mapManager: ContactMapManager }>();
 const items = ref<Item[]>([]),
   renaming = ref<Item | null>(null),
   newName = ref("");
+const selectionAtPointer = ref(false);
 const invalidName = computed(() => /[\s\p{Cc}]/u.test(newName.value.trim()));
 const menu = ref<HTMLElement>(),
   nameInput = ref<HTMLInputElement>();
@@ -369,6 +375,9 @@ const busyMenuItems: ContextMenuItem[] = [
 ];
 const busy = computed(
   () => props.mapManager.networkManager.requestManager.history.busy > 0
+);
+const readOnly = computed(
+  () => props.mapManager.networkManager.requestManager.sequenceViewReadOnly
 );
 const region = computed(() =>
   items.value.find((item) => item.kind === "selection")
@@ -436,6 +445,11 @@ function entityActions(item: Item): ContextMenuItem[] {
       });
   }
   if (item.kind === "contig" && !offersStructuralEdits(item)) {
+    actions.push({
+      label: "Reverse",
+      disabled: item.structural === false,
+      run: () => execute(item, "reverse"),
+    });
     actions.push({
       label: "Move…",
       disabled: item.structural === false,
@@ -670,8 +684,7 @@ function axisHits(bp: number, hideSingletonScaffold: boolean): AxisHit[] {
   }
   return hits;
 }
-/** Contig and scaffold under the pointer on each axis, found by coordinates so any point inside a contig works. */
-function itemsAtEvent(event: MouseEvent, hasActiveRegion: boolean): Item[] {
+function assemblyBpAtEvent(event: MouseEvent): [number, number] | undefined {
   const manager = props.mapManager;
   const holder = manager.contigDimensionHolder;
   const d = manager.viewAndLayersManager.currentViewState.resolutionDesciptor;
@@ -687,15 +700,16 @@ function itemsAtEvent(event: MouseEvent, hasActiveRegion: boolean): Item[] {
     line < bounds.rowStartPx ||
     line >= bounds.rowEndPx
   )
-    return [];
-  const column = axisHits(
+    return undefined;
+  return [
     Math.floor(holder.getFractionalBpOfPx(col, d.bpResolution)),
-    hasActiveRegion
-  );
-  const row = axisHits(
     Math.floor(holder.getFractionalBpOfPx(line, d.bpResolution)),
-    hasActiveRegion
-  );
+  ];
+}
+/** Contig and scaffold under the pointer on each axis. */
+function itemsAtPosition(position: [number, number], hasActiveRegion: boolean): Item[] {
+  const column = axisHits(position[0], hasActiveRegion);
+  const row = axisHits(position[1], hasActiveRegion);
   const result: Item[] = [];
   for (const kind of ["contig", "scaffold"] as const) {
     const label = kind === "contig" ? "Contig" : "Scaffold";
@@ -725,6 +739,10 @@ async function open(event: MouseEvent) {
     return;
   }
   const manager = props.mapManager;
+  const pointerBp = assemblyBpAtEvent(event);
+  const selectedRange = manager.viewAndLayersManager.getSelectedEntityRange();
+  selectionAtPointer.value = !!selectedRange && !!pointerBp &&
+    pointerBp.every(bp => bp >= selectedRange.startBP && bp < selectedRange.endBP);
   let found: Item[] = [];
   const extent =
     manager.viewAndLayersManager.selectionInteractions.contigSelectExtent.getExtent();
@@ -749,7 +767,7 @@ async function open(event: MouseEvent) {
       structural: false,
     });
   }
-  found = [...itemsAtEvent(event, found.length > 0), ...found];
+  if (pointerBp) found = [...itemsAtPosition(pointerBp, found.length > 0), ...found];
   if (!found.length) return;
   activeSubmenu.value = null;
   items.value = found;
@@ -839,9 +857,11 @@ async function execute(item: Item, action: "reverse" | "ungroup" | "debris") {
     return;
   try {
     const api = manager.networkManager.requestManager;
-    const assembly = await (action === "reverse"
-      ? api.reverseSelectionRange(new ReverseSelectionRangeRequest(item))
-      : action === "ungroup"
+    if (action === "reverse") {
+      await manager.eventManager.reverseAssemblyRange({ ...item, exactContig: item.kind === "contig" });
+      return;
+    }
+    const assembly = await (action === "ungroup"
       ? api.ungroupContigsFromScaffold(
           new UngroupContigsFromScaffoldRequest(item)
         )
@@ -851,6 +871,11 @@ async function execute(item: Item, action: "reverse" | "ungroup" | "debris") {
   } catch (error) {
     reportFailure("Edit assembly", error);
   }
+}
+function reverseSelection() {
+  items.value = [];
+  props.mapManager.eventManager.onReverseSelectionClicked();
+  focusMap();
 }
 function move(item: Item) {
   items.value = [];

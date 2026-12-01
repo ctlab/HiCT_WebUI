@@ -32,10 +32,12 @@ import { inView } from "ol/layer/Layer";
 import { containsCoordinate } from "ol/extent";
 import { watch } from "vue";
 import { useUiSettingsStore } from "@/app/stores/uiSettingsStore";
-import { layerSwatch } from "@/app/ui/components/sidebar/layerLabels";
+import { useLayersStore } from "@/app/stores/layersStore";
+import { layerLegendEntry } from "@/app/ui/components/sidebar/layerLabels";
 
 import { formatBp, formatLength } from "./app/core/format/formatSignal";
 import {
+  layerTileResolution,
   sourceResolutionLabel,
   sourceResolutionValue,
 } from "./app/core/visualization/sourceResolutionInfo";
@@ -65,11 +67,12 @@ function resolutionRows(sources) {
   return rows.outerHTML;
 }
 
-function tileResolutionRows(layers, desiredBp) {
+function tileResolutionRows(layers, desiredBp, visualization, showResolution) {
   const rows = document.createElement("div");
   rows.className = "hict-layer-resolutions";
   rows.setAttribute("aria-label", "Layer resolutions");
-  for (const { layer, nativeBp, sample, legacyProjection, state } of layers) {
+  for (const inspection of layers) {
+    const { layer, sample, state } = inspection;
     const row = document.createElement("div");
     row.className = "hict-layer-resolution";
     row.dataset.layerId = layer.id;
@@ -77,7 +80,11 @@ function tileResolutionRows(layers, desiredBp) {
     label.className = "layer-resolution-label";
     const swatch = document.createElement("span");
     swatch.className = "layer-resolution-swatch";
-    swatch.style.background = layerSwatch(layer);
+    const entry = layerLegendEntry(layer, visualization[layer.id]);
+    swatch.style.background = entry.colors.length === 1
+      ? entry.colors[0]
+      : `linear-gradient(90deg,${entry.colors.join(",")})`;
+    swatch.style.opacity = String(entry.opacity);
     swatch.setAttribute("aria-hidden", "true");
     const name = document.createElement("strong");
     name.className = "layer-resolution-name";
@@ -94,24 +101,18 @@ function tileResolutionRows(layers, desiredBp) {
       part.textContent = text;
       details.append(part);
     };
-    if (sample) {
-      const resolution = Math.round(sample.resolution);
-      const native = sample.metadata?.nativeBp ?? nativeBp;
-      const path = sample.metadata?.path;
-      const projected = path ? path === "projected" : !!legacyProjection;
-      const production = path === "sequence-bp" || resolution === 1 && native > 1
-        ? "base-pair grid"
-        : projected
-          ? `projected ×${Number((resolution / native).toPrecision(3))} from ${formatLength(native)}`
-          : resolution !== desiredBp
-            ? `shown at ${formatLength(resolution)} (no ${formatLength(desiredBp)} data)`
-            : "native";
-      append("layer-resolution-size", formatLength(resolution));
-      append("layer-resolution-path", production);
-      if (sample.metadata) append("layer-resolution-time", `${Math.round(sample.metadata.serverMs)} ms`);
+    if (showResolution) {
+      const resolution = layerTileResolution(inspection, desiredBp);
+      if (resolution) {
+        append("layer-resolution-size", resolution.bp);
+        append("layer-resolution-path", resolution.description);
+        row.dataset.nativeBp = String(resolution.native);
+        if (resolution.serverMs !== undefined)
+          append("layer-resolution-time", `${Math.round(resolution.serverMs)} ms`);
+      }
+      if (!sample?.metadata && state !== "loaded") append("layer-resolution-state", state);
     }
-    if (!sample?.metadata || state !== "loaded") append("layer-resolution-state", state);
-    row.append(label, " ", details);
+    row.append(label, details);
     rows.appendChild(row);
   }
   return rows.childElementCount ? rows.outerHTML : "";
@@ -131,24 +132,23 @@ export default class BinMousePosition extends MousePosition {
     this.element.classList.add("hict-map-info-host");
     this.readout = document.createElement("div");
     this.readout.className = "hict-map-info";
+    this.readout.hidden = true;
+    this.layerReadout = document.createElement("div");
+    this.layerReadout.className = "hict-info-layer-section";
+    this.positionReadout = document.createElement("div");
+    this.positionReadout.className = "hict-info-position-section";
+    this.readout.append(this.layerReadout, this.positionReadout);
     this.element.append(this.readout);
-    this.readoutObserver = new ResizeObserver(() => {
-      this.getMap()?.getTargetElement()?.style.setProperty(
-        "--hict-info-height", `${this.readout.offsetHeight}px`
-      );
-    });
     this.moreFields = new URLSearchParams(window.location.search).get("dev") === "1";
     this.layerResolutionHTML = "";
-    this.layerResolutionSampleTime = -Infinity;
+    this.readoutSampleTime = -Infinity;
     this.element.addEventListener("click", (event) => {
       const button = event.target.closest(".hict-info-more");
       if (!button) return;
       event.stopPropagation();
       this.moreFields = !this.moreFields;
+      this.restoreMoreFocus = true;
       this.updateHTML_(this.pointerPixel);
-      this.element
-        .querySelector(".hict-info-more")
-        ?.focus({ preventScroll: true });
     });
     this.element.addEventListener("pointerdown", (event) => {
       if (event.target.closest(".hict-info-more")) event.stopPropagation();
@@ -172,18 +172,17 @@ export default class BinMousePosition extends MousePosition {
   }
 
   setMap(map) {
-    this.stopLayerResolutionUpdates();
+    this.stopReadoutTimer();
     this.stopSettingsWatch?.();
     this.stopSettingsWatch = null;
-    this.stopObservingReadout();
     super.setMap(map);
     this.refreshOnRender = false;
     if (!map) {
       this.pointerPixel = null;
       return;
     }
-    this.readoutObserver.observe(this.readout, { box: "border-box" });
     const settings = getOsdSettings();
+    const stack = useLayersStore();
     if (settings)
       this.stopSettingsWatch = watch(
         () => [
@@ -191,6 +190,9 @@ export default class BinMousePosition extends MousePosition {
           settings.osdOverlayPosition,
           settings.osdOverlayFields,
           settings.osdOverlayFieldOrder,
+          stack.legendVisible,
+          stack.layers.map(({ id, displayName, visible, opacity, error }) =>
+            [id, displayName, visible, opacity, error, stack.visualization[id]]),
         ],
         () => this.updateHTML_(this.pointerPixel),
         { deep: true }
@@ -199,27 +201,17 @@ export default class BinMousePosition extends MousePosition {
       map.getView().on("change:resolution", () => {
         this.refreshOnRender = true;
       }),
-      map.on("moveend", () => {
-        this.refreshOnRender = true;
-        map.render();
-      }),
-      map.on("rendercomplete", () => {
-        if (this.pointerPixel) this.updateHTML_(this.pointerPixel);
-      })
+      map.on("moveend", () => this.updateHTML_(this.pointerPixel)),
+      map.on("rendercomplete", () => this.updateHTML_(this.pointerPixel))
     );
+    this.updateHTML_(this.pointerPixel);
   }
 
   disposeInternal() {
-    this.stopLayerResolutionUpdates();
-    this.stopObservingReadout();
+    this.stopReadoutTimer();
     this.stopSettingsWatch?.();
     this.stopSettingsWatch = null;
     super.disposeInternal();
-  }
-
-  stopObservingReadout() {
-    this.readoutObserver.disconnect();
-    this.getMap()?.getTargetElement()?.style.removeProperty("--hict-info-height");
   }
 
   visibleMatrixLayer(map, coordinate) {
@@ -279,46 +271,51 @@ export default class BinMousePosition extends MousePosition {
     );
   }
 
-  stopLayerResolutionUpdates() {
-    window.clearTimeout(this.layerResolutionTimer);
-    this.layerResolutionTimer = undefined;
-    this.layerResolutionHTML = "";
-    this.layerResolutionSampleTime = -Infinity;
-  }
-
-  layerResolutionsAt(coordinate, desiredBp) {
-    if (!this.moreFields || !this.layersManager?.inspectLayersAt) return " ";
-    const now = performance.now();
-    const remaining = 100 - (now - this.layerResolutionSampleTime);
-    let waiting = remaining > 0;
-    if (!waiting) {
-      const layers = this.layersManager.inspectLayersAt(coordinate);
-      this.layerResolutionHTML = tileResolutionRows(layers, desiredBp);
-      this.layerResolutionSampleTime = now;
-      waiting = layers.some(({ state }) => state === "loading…");
-    }
-    if (waiting && this.layerResolutionTimer === undefined) {
-      this.layerResolutionTimer = window.setTimeout(() => {
-        this.layerResolutionTimer = undefined;
-        this.updateHTML_(this.pointerPixel);
-      }, remaining > 0 ? remaining : 100);
-    }
-    return this.layerResolutionHTML || " ";
+  stopReadoutTimer() {
+    window.clearTimeout(this.readoutTimer);
+    this.readoutTimer = undefined;
+    this.readoutSampleTime = -Infinity;
   }
 
   updateHTML_(pixel) {
     this.pointerPixel = pixel;
-    const osdSettings = getOsdSettings();
-    if (!this.moreFields || !pixel || !osdSettings?.osdOverlayFields.layerResolutions ||
-        !osdSettings.osdOverlayVisible) this.stopLayerResolutionUpdates();
-    if (osdSettings && !osdSettings.osdOverlayVisible) {
-      if (this.renderedHTML_ !== "") this.readout.innerHTML = "";
-      this.renderedHTML_ = "";
-      return;
+    if (!this.getMap() || this.readoutTimer !== undefined) return;
+    const remaining = 100 - (performance.now() - this.readoutSampleTime);
+    if (remaining <= 0) {
+      this.renderReadout();
+    } else {
+      this.readoutTimer = window.setTimeout(() => {
+        this.readoutTimer = undefined;
+        if (this.getMap()) this.renderReadout();
+      }, remaining);
     }
-    this.readout.classList.toggle("bottom-left", osdSettings?.osdOverlayPosition === "bottom-left");
+  }
+
+  renderReadout() {
+    this.readoutSampleTime = performance.now();
+    const pixel = this.pointerPixel;
+    const map = this.getMap();
+    const osdSettings = getOsdSettings();
+    const showInfo = osdSettings?.osdOverlayVisible ?? true;
+    const stack = useLayersStore();
+    const layerCount = stack.layers.filter(layer => layer.visible && layer.opacity > 0).length;
+    const showResolution = osdSettings?.osdOverlayFields.layerResolutions &&
+      (layerCount > 1 || osdSettings.forceLayerResolutions);
+    const hoverCoordinate = showInfo && pixel && this.mapProjection_ && map.getCoordinateFromPixelInternal(pixel);
+    const coordinate = hoverCoordinate || map.getView().getCenter();
+    const showLayers = showInfo ? (stack.legendVisible || showResolution) : stack.legendVisible;
+    const desiredBp = this.layersManager?.getFinestVisibleSourceResolutionDescriptor?.()?.bpResolution;
+    const rows = showLayers && coordinate ? tileResolutionRows(
+      this.layersManager?.inspectLayersAt(coordinate) ?? [], desiredBp, stack.visualization, showResolution
+    ) : "";
+    if (rows !== this.layerResolutionHTML) {
+      this.layerReadout.innerHTML = rows;
+      this.layerResolutionHTML = rows;
+    }
+    this.readout.classList.toggle("hict-legend", !showInfo);
+    this.readout.classList.toggle("bottom-left", showInfo && osdSettings?.osdOverlayPosition === "bottom-left");
     let html = "";
-    if (pixel && this.mapProjection_) {
+    if (hoverCoordinate) {
       if (!this.transform_) {
         const projection = this.getProjection();
         if (projection) {
@@ -330,8 +327,7 @@ export default class BinMousePosition extends MousePosition {
           this.transform_ = identityTransform;
         }
       }
-      const map = this.getMap();
-      const coordinate = map.getCoordinateFromPixelInternal(pixel);
+      const coordinate = [...hoverCoordinate];
       if (coordinate) {
         const mapCoordinate = [...coordinate];
         const userProjection = getUserProjection();
@@ -407,7 +403,7 @@ export default class BinMousePosition extends MousePosition {
               );
               const sources =
                 this.layersManager?.getDisplayedSourceResolutions?.() ?? [];
-              if (sources.length > 1) {
+              if (sources.length > 1 && !stack.usesRegisteredRenderer) {
                 if (fieldEnabled("resolution")) {
                   const key = JSON.stringify(sources);
                   if (key !== this.sourceRowsKey) {
@@ -523,10 +519,6 @@ export default class BinMousePosition extends MousePosition {
               }
             }
 
-            if (fields.layerResolutions === true) {
-              osdLines.layerResolutions = this.layerResolutionsAt(mapCoordinate, bpResolution);
-            }
-
             const orderedFields = [
               ...fieldOrder,
               ...Object.keys(osdLines).filter(
@@ -559,8 +551,13 @@ export default class BinMousePosition extends MousePosition {
       }
     }
     if (html !== this.renderedHTML_) {
-      this.readout.innerHTML = html;
+      this.positionReadout.innerHTML = html;
       this.renderedHTML_ = html;
     }
+    if (this.restoreMoreFocus) {
+      this.restoreMoreFocus = false;
+      this.positionReadout.querySelector(".hict-info-more")?.focus({ preventScroll: true });
+    }
+    this.readout.hidden = !rows && !html;
   }
 }

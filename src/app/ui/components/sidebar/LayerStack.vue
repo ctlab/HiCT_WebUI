@@ -72,7 +72,7 @@
                title="Assembly layer: edits are made in this map and followed by the others"></i>
           </b>
           <span v-if="layer.error">{{ layer.error }} <button class="details" @click.stop="properties(layer)">Details</button></span>
-          <span v-else>{{ subline(layer) }}</span>
+          <span v-else :data-layer-resolution="layerResolutions[layer.id]" :title="subline(layer)">{{ subline(layer) }}</span>
         </span>
         <button class="gear" type="button" title="Layer settings…" :aria-label="`Settings for ${layer.displayName}`"
           @click.stop="properties(layer)" @dblclick.stop>
@@ -126,7 +126,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
+import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from "vue";
+import { unByKey } from "ol/Observable";
 import { toast } from "vue-sonner";
 import { ColorTranslator } from "colortranslator";
 import VisualizationOptions from "@/app/core/visualization/VisualizationOptions";
@@ -141,6 +142,7 @@ import LayerProperties from "./LayerProperties.vue";
 import CompareLayers from "./CompareLayers.vue";
 import { layerKind, layerPlacement, layerSwatch } from "./layerLabels";
 import { applyDotplotResult } from "@/app/core/sequence/dotplotResults";
+import { layerTileResolution } from "@/app/core/visualization/sourceResolutionInfo";
 
 const props = defineProps<{ manager: ContactMapManager; bordersExpanded: boolean; bordersVisible: boolean }>();
 const emit = defineEmits<{ (e: "toggleBorders"): void; (e: "toggleBorderVisibility"): void; (e: "select"): void }>();
@@ -169,11 +171,42 @@ const contextActions = ref<{x: number; y: number}>();
 const assemblyTooltip = "The assembly layer cannot be removed. Make another map the assembly layer first, or close the map.";
 const visibleCount = computed(() => stack.layers.filter(layer => layer.visible && !layer.error).length);
 const selectedIndex = computed(() => stack.layers.findIndex(layer => layer.id === stack.selectedId));
+const layerResolutions = shallowRef<Record<string, string>>({});
 const height = ref(236);
 try { height.value = Math.max(88, Math.min(560, Number(localStorage.getItem("hict.ui.layers.height")) || 236)); } catch {}
 
 watch(() => stack.layers.length, (count) => {
   if (count > 1) stack.enabled = true;
+}, { immediate: true });
+
+watch(() => props.manager, (manager, _, onCleanup) => {
+  const map = manager.getMap();
+  let timer: number | undefined;
+  const sample = () => {
+    if (timer !== undefined) return;
+    timer = window.setTimeout(() => {
+      timer = undefined;
+      const center = map.getView().getCenter();
+      if (!center) return;
+      const values: Record<string, string> = {};
+      for (const inspection of manager.viewAndLayersManager.inspectLayersAt(center)) {
+        const resolution = layerTileResolution(inspection);
+        if (resolution) values[inspection.layer.id] = resolution.compact;
+      }
+      const current = layerResolutions.value;
+      if (Object.keys(values).length !== Object.keys(current).length ||
+          Object.entries(values).some(([id, value]) => current[id] !== value)) {
+        layerResolutions.value = values;
+      }
+    }, 100);
+  };
+  const listeners = [map.on("moveend", sample), map.on("rendercomplete", sample)];
+  layerResolutions.value = {};
+  sample();
+  onCleanup(() => {
+    unByKey(listeners);
+    window.clearTimeout(timer);
+  });
 }, { immediate: true });
 
 function openPanel() { list.value?.focus(); }
@@ -491,7 +524,7 @@ async function remove(layer: DataLayer) {
 }
 function subline(layer: DataLayer) {
   if (!layer.visible) return "Hidden · no tiles are loaded";
-  return [layerKind(layer), layer.capabilities?.approximation ? "Estimated" : null,
+  return [layerResolutions.value[layer.id], layerKind(layer), layer.capabilities?.approximation ? "Estimated" : null,
     layer.assembly ? "assembly" : null, layerPlacement(layer.half),
     layer.opacity === 1 ? null : `${Math.round(layer.opacity * 100)}%`, stack.visualization[layer.id] && !layer.assembly ? "own colours" : null]
     .filter(Boolean).join(" · ");

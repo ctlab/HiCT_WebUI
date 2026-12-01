@@ -1,4 +1,5 @@
 import type { SourceCapabilities } from "../net/SourceCapabilities";
+import { formatLength } from "../format/formatSignal";
 
 type MatrixSource = "PRIMARY" | "SECONDARY";
 type Placement = "upper" | "lower" | "base" | "overlay";
@@ -10,6 +11,35 @@ export interface SourceResolutionInfo {
   requestedBp: number;
   displayedBp?: number;
   loading: boolean;
+}
+
+export function layerTileResolution(
+  tile: {
+    nativeBp: number;
+    legacyProjection?: unknown;
+    sample?: { resolution: number; metadata?: { nativeBp: number; path?: string; serverMs: number } };
+  },
+  desiredBp?: number
+) {
+  const native = tile.sample?.metadata?.nativeBp ?? tile.nativeBp;
+  const resolution = Math.round(tile.sample?.resolution ?? native);
+  if (!Number.isFinite(resolution) || resolution <= 0) return undefined;
+  const path = tile.sample?.metadata?.path;
+  const projected = path ? path === "projected" : Boolean(tile.legacyProjection);
+  const description = path === "sequence-bp" || (resolution === 1 && native > 1)
+    ? "base-pair grid"
+    : projected && Number.isFinite(native) && native > 0
+      ? `projected ×${Number((resolution / native).toPrecision(3))} from ${formatLength(native)}`
+      : desiredBp !== undefined && resolution !== desiredBp
+        ? `shown at ${formatLength(resolution)}`
+        : "native";
+  return {
+    bp: formatLength(resolution), description, resolution, native,
+    serverMs: tile.sample?.metadata?.serverMs,
+    compact: projected && native !== resolution && Number.isFinite(native) && native > 0
+      ? `${formatLength(resolution)} · from ${formatLength(native)}`
+      : `${formatLength(resolution)} · ${description}`,
+  };
 }
 
 function sourceReferences(value: unknown, found = new Set<MatrixSource>()) {

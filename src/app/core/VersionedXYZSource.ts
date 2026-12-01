@@ -633,6 +633,15 @@ class VersionedXYZContactMapSource extends XYZ {
     this.invalidatePendingTileRequests();
   }
 
+  /** Only keep a detached view if it has no queued or in-flight tile requests. */
+  public readyCacheSize(): number {
+    if (this.loadsPaused || this.activeTileRequests.size) return 0;
+    const tiles = this.tileCache.getValues();
+    if (!tiles.length || tiles.some(tile => tile.getState() !== TileState.LOADED)) return 0;
+    const size = unref(this.layersManager.tileSize);
+    return tiles.length * size * size * 6;
+  }
+
   protected override disposeInternal(): void {
     this.invalidatePendingTileRequests();
     if (this.signalRangeFrame !== undefined) {

@@ -527,6 +527,8 @@ for (const exactContig of [undefined, false, true]) {
   });
   assert.equal(HiCTAPIRequestDTO.toDTOClass(request).toDTO().exactContig,
     exactContig || undefined);
+  const reverse = new requestClasses.ReverseSelectionRangeRequest({startBP: 10, endBP: 20, exactContig});
+  assert.equal(HiCTAPIRequestDTO.toDTOClass(reverse).toDTO().exactContig, exactContig || undefined);
 }
 for (const name of [
   "ReverseSelectionRangeRequest",

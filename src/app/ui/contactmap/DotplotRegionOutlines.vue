@@ -55,13 +55,27 @@ watch(regions, (values, _, cleanup) => {
   const manager = props.mapManager;
   const map = manager.getMap();
   const layers = manager.viewAndLayersManager;
+  const labels = values.map(region =>
+    `Region ${region.index} · ${formatDotplotSizes(region.levels, formatLength)}`);
+  const layerIds = [...new Set(values.map(region => region.layerId))];
+  let previousView: unknown[] = [];
   function project(): void {
     const size = map.getSize();
     if (!size) return;
+    const view = map.getView();
+    const center = view.getCenter();
+    if (!center) return;
     const display = layers.currentViewState.resolutionDesciptor;
+    const resolutions = layerIds.map(id => layers.getDisplayedLayerResolution(id));
+    const key = [size[0], size[1], center[0], center[1], view.getResolution(), view.getRotation(),
+      display.bpResolution, display.pixelResolution, api.history.applied?.revision, ...resolutions];
+    // A tile completion can redraw the map without moving any outline.
+    if (key.every((value, index) => value === previousView[index])) return;
+    previousView = key;
+    const byLayer = new Map(layerIds.map((id, index) => [id, resolutions[index]]));
     const coordinate = (bp: number) => manager.contigDimensionHolder.getFractionalPxOfBp(bp, display.bpResolution) * display.pixelResolution;
-    outlined.value = values.flatMap((region) => {
-      const resolution = layers.getDisplayedLayerResolution(region.layerId);
+    outlined.value = values.flatMap((region, index) => {
+      const resolution = byLayer.get(region.layerId);
       if (resolution === undefined) return [];
       const start = map.getPixelFromCoordinate([coordinate(region.columns.start), -coordinate(region.rows.start)]);
       const end = map.getPixelFromCoordinate([coordinate(region.columns.end), -coordinate(region.rows.end)]);
@@ -70,7 +84,7 @@ watch(regions, (values, _, cleanup) => {
       const note = resolution < region.finest ? " · zoom out to see it" : "";
       return [{ index: region.index, layerId: region.layerId, x: start[0], y: start[1], width: end[0] - start[0], height: end[1] - start[1],
         labelX: end[0] + 5, labelY: end[1] + 12,
-        label: `Region ${region.index} · ${formatDotplotSizes(region.levels, formatLength)}${note}` }];
+        label: labels[index] + note }];
     });
   }
   const listener = map.on("postrender", project);

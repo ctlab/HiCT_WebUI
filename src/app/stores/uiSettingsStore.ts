@@ -154,7 +154,7 @@ export const useUiSettingsStore = defineStore("uiSettings", () => {
       resolution: true,
       source: true,
       visibleResolutions: true,
-      layerResolutions: false,
+      layerResolutions: true,
       pixels: true,
       bins: true,
       basePairs: true,
@@ -184,6 +184,7 @@ export const useUiSettingsStore = defineStore("uiSettings", () => {
   if (!osdOverlayFieldOrder.value.includes("layerResolutions")) {
     osdOverlayFieldOrder.value.push("layerResolutions");
   }
+  osdOverlayFields.value.layerResolutions ??= true;
   if (forceLayerResolutions) osdOverlayFields.value.layerResolutions = true;
 
   persistRef("hict.ui.fileSelectorMode", fileSelectorMode);

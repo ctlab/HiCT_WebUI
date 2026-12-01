@@ -50,6 +50,8 @@ import { Coordinate } from "ol/coordinate";
 import { toast } from "vue-sonner";
 
 class CommonEventManager {
+  private reversing = false;
+
   public constructor(public readonly mapManager: ContactMapManager) {}
 
   public applyAssemblyInfo(
@@ -425,24 +427,28 @@ class CommonEventManager {
   }
 
   public onReverseSelectionClicked(): void {
-    this.mapManager.viewAndLayersManager.currentViewState.activeTool =
-      undefined;
     const range = this.getSelectedContigBpRange();
-    if (!range) {
-      return;
+    const viewState = this.mapManager.viewAndLayersManager.currentViewState;
+    const exactContig = viewState.selectedContigIds.length === 1 && viewState.selectedScaffoldIds.length === 0;
+    if (range) void this.reverseAssemblyRange({ ...range, exactContig });
+  }
+
+  public async reverseAssemblyRange(range: { startBP: number; endBP: number; exactContig?: boolean }): Promise<void> {
+    const manager = this.mapManager;
+    const api = manager.networkManager.requestManager;
+    if (this.reversing || manager.isDisposed || api.sequenceViewReadOnly) return;
+    this.reversing = true;
+    manager.viewAndLayersManager.currentViewState.activeTool = undefined;
+    try {
+      const assembly = await api.reverseSelectionRange(new ReverseSelectionRangeRequest(range));
+      if (manager.isDisposed) return;
+      this.applyAssemblyInfo(assembly, "reverse");
+      manager.reloadVisuals();
+    } catch (error) {
+      reportFailure("Reverse selection", error);
+    } finally {
+      this.reversing = false;
     }
-    this.mapManager.networkManager.requestManager
-      .reverseSelectionRange(
-        new ReverseSelectionRangeRequest({
-          startBP: range.startBP,
-          endBP: range.endBP,
-        })
-      )
-      .then((asmInfo) => {
-        this.applyAssemblyInfo(asmInfo, "reverse");
-        this.mapManager.reloadVisuals();
-      })
-      .catch((error) => reportFailure("Reverse selection", error));
   }
 
   public onMoveSelectionClicked(exactContig = false): void {

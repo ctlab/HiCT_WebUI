@@ -635,6 +635,7 @@ class ReverseSelectionRangeRequest implements HiCTAPIRequest {
     public readonly options: {
       readonly startBP: number;
       readonly endBP: number;
+      readonly exactContig?: boolean;
     }
   ) {}
 }

@@ -32,8 +32,9 @@
       data-bs-title="Reverse Selection"
       :title="props.mapManager ? undefined : 'Open a map to edit the assembly'"
       aria-label="Reverse Selection"
+      aria-keyshortcuts="Shift+R"
       data-bs-content="First select a range of contigs on the map using Shift + hold left mouse key. Then press this button to reverse a range covered by the selection"
-      @click="props.mapManager?.eventManager.onReverseSelectionClicked"
+      @click="props.mapManager?.eventManager.onReverseSelectionClicked()"
     >
       <i class="bi bi-arrow-repeat"></i>
     </button>

@@ -661,6 +661,7 @@ class ReverseSelectionRangeRequestDTO extends HiCTAPIRequestDTO<ReverseSelection
       assemblyFormat: "compact-v1",
       startBP: this.entity.options.startBP,
       endBP: this.entity.options.endBP,
+      ...(this.entity.options.exactContig ? { exactContig: true } : {}),
     };
   }
 }

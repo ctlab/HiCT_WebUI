@@ -375,6 +375,10 @@ body.map-zoom-controls-hidden .ol-zoomslider {
   top: 12px;
   right: 12px;
   max-width: min(48rem, calc(100% - 24px));
+  max-height: calc(100% - 24px);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
   overflow-wrap: anywhere;
   padding: 8px 10px;
   background: rgba(255, 255, 255, 0.96);
@@ -383,14 +387,30 @@ body.map-zoom-controls-hidden .ol-zoomslider {
   color: #344054;
   box-shadow: 0 2px 8px #17203325;
 }
-.hict-map-info:empty {
+.hict-map-info[hidden],
+.hict-info-layer-section:empty,
+.hict-info-position-section:empty {
   display: none;
 }
 .hict-map-info.bottom-left {
   inset: auto auto 12px 12px;
 }
-#hic-contact-map:has(.hict-map-info:not(.bottom-left)) .hict-legend {
-  top: max(72px, calc(var(--hict-info-height, 0px) + 20px));
+.hict-map-info.hict-legend {
+  top: 72px;
+  right: 14px;
+  max-height: calc(100% - 84px);
+}
+.hict-info-layer-section:not(:empty) + .hict-info-position-section:not(:empty) {
+  border-top: 1px solid #e4e7ec;
+  padding-top: 6px;
+}
+.hict-info-layer-section {
+  overflow-y: auto;
+}
+.hict-info-position-section {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
 }
 .hict-layer-resolutions {
   display: grid;

@@ -296,6 +296,18 @@
             >
             <ul class="dropdown-menu">
               <li>
+                <button
+                  class="dropdown-item menu-shortcut-row"
+                  type="button"
+                  :disabled="!props.mapManager || props.mapManager.networkManager.requestManager.sequenceViewReadOnly"
+                  aria-keyshortcuts="Shift+R"
+                  @click="props.mapManager?.eventManager.onReverseSelectionClicked()"
+                >
+                  Reverse selection<span class="menu-shortcut" aria-hidden="true">Shift+R</span>
+                </button>
+              </li>
+              <li><hr class="dropdown-divider" /></li>
+              <li>
                 <a
                   class="dropdown-item"
                   href="#"
@@ -2457,15 +2469,25 @@ function onSaveSessionClicked(): void {
 }
 
 function fileShortcut(event: KeyboardEvent): void {
+  if (event.defaultPrevented || event.repeat || event.altKey) return;
+  const key = event.key.toLowerCase();
+  if (event.shiftKey && !event.ctrlKey && !event.metaKey && key === "r") {
+    if (
+      !props.mapManager ||
+      (event.target instanceof HTMLElement &&
+        event.target.closest("input, textarea, select, [contenteditable]")) ||
+      hasAnyOpenEscDialog() ||
+      document.querySelector('.modal.show, [role="dialog"][aria-modal="true"]')
+    ) return;
+    event.preventDefault();
+    props.mapManager.eventManager.onReverseSelectionClicked();
+    return;
+  }
   if (
-    event.defaultPrevented ||
-    event.repeat ||
-    event.altKey ||
     event.shiftKey ||
     !(event.ctrlKey || event.metaKey)
   )
     return;
-  const key = event.key.toLowerCase();
   if (key !== "o" && key !== "s") return;
   if (
     hasAnyOpenEscDialog() ||
