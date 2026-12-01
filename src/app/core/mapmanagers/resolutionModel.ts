@@ -45,6 +45,20 @@ export function projectedOverlaySampleFactor(
   return oversampling > 1 ? 2 ** Math.floor(Math.log2(oversampling)) : 1;
 }
 
+/**
+ * At intermediate zooms, avoid reading a finer dotplot level than the
+ * viewport can resolve. The finest level still supplies the map below its
+ * native size and the sequence-grid renderer selects its own native level.
+ */
+export function selectProjectedPlotResolution(
+  levels: readonly LayerResolutionDescriptor[],
+  target: number
+): LayerResolutionDescriptor {
+  if (!levels.length) throw new Error("No resolutions available");
+  return levels.find(level => level.pixelResolution >= target * (1 - 1e-9))
+    ?? levels[levels.length - 1];
+}
+
 export function buildSourceResolutionDescriptorSet(
   sourceName: MatrixSourceName,
   resolutionsRaw: readonly number[],

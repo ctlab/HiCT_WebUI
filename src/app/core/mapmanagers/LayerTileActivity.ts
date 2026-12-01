@@ -8,6 +8,13 @@ export interface LayerTileMetadata {
   serverMs: number;
 }
 
+export type LayerTileTiming = LayerTileMetadata & {
+  layerId: string;
+  atMs: number;
+  gridBp?: number;
+  sampleFactor?: number;
+};
+
 export function readLayerTileMetadata(response: XMLHttpRequest): LayerTileMetadata | undefined {
   if (response.status < 200 || response.status >= 300) return;
   const headers = new Map<string, string>();
@@ -28,6 +35,22 @@ export function readLayerTileMetadata(response: XMLHttpRequest): LayerTileMetada
 export class LayerTileActivity {
   private readonly recent = new Map<string, TimedTileEvent[]>();
   private readonly failed = new Map<string, string>();
+  private readonly listeners = new Set<(tile: LayerTileTiming) => void>();
+
+  onTiming(listener: (tile: LayerTileTiming) => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  recordTiming(layerId: string, metadata: LayerTileMetadata, grid?: {
+    bpResolution: number;
+    sampleFactor: number;
+  }): void {
+    if (!this.listeners.size) return;
+    const timing = { ...metadata, layerId, atMs: performance.now(),
+      gridBp: grid?.bpResolution, sampleFactor: grid?.sampleFactor };
+    for (const listener of this.listeners) listener(timing);
+  }
 
   private events(layerId: string, now: number): TimedTileEvent[] {
     const events = this.recent.get(layerId);

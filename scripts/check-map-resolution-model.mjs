@@ -37,6 +37,7 @@ const {
   getResolutionDescriptorForViewResolution,
   getVectorResolutionTuples,
   selectNearestResolution,
+  selectProjectedPlotResolution,
   selectOverviewResolution,
 } = sandbox.module.exports;
 
@@ -396,6 +397,17 @@ assert.equal(
   7
 );
 assert.throws(() => selectNearestResolution([], 5), /No resolutions/);
+
+const finePlot = buildSourceResolutionDescriptorSet(
+  "SECONDARY",
+  [15, 60, 240, 960, 1000, 2000],
+  [16000000, 4000000, 1000000, 250000, 240000, 120000],
+  1000
+);
+const projectedPlot = target =>
+  selectProjectedPlotResolution(finePlot.resolutionTuples, target / 1000).bpResolution;
+assert.deepEqual([0.05, 2, 15, 29, 60, 77.9415, 240, 480, 960, 1000, 1001, 2001].map(projectedPlot),
+  [15, 15, 15, 60, 60, 240, 240, 960, 960, 1000, 2000, 2000]);
 
 // Borrelia has empty coarse pyramid levels; keep enough bins to show useful detail.
 assert.equal(

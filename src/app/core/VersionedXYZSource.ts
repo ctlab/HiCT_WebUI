@@ -277,6 +277,7 @@ class VersionedXYZContactMapSource extends XYZ {
           tile.setState(TileState.EMPTY);
           return;
         }
+        if (metadata) activity.recordTiming(layerId, metadata, this.grid);
         if (
           xhr.status >= 200 &&
           xhr.status < 300 &&

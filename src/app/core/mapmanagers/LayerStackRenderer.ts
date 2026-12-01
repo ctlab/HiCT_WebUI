@@ -8,6 +8,7 @@ import {
   buildSourceResolutionDescriptorSet,
   projectedOverlaySampleFactor,
   selectNearestResolution,
+  selectProjectedPlotResolution,
   type LayerResolutionDescriptor,
   type SourceResolutionDescriptorSet,
 } from "./resolutionModel";
@@ -96,12 +97,14 @@ export class LayerStackRenderer {
         continue;
       }
       const set = this.resolutionSets.get(layerState.id);
-      const native = set?.resolutionTuples.length ? selectNearestResolution(this.manager.getEnabledResolutionTuples(set), resolution)
-        : nativePrimary;
       const sharedReference = layerState.compatibility?.sharedReference === true;
       const comparison = layerState.kind === "COMPARISON";
       const projected = sharedReference && !baseDisplay && !layerState.assembly;
       const sequence = baseDisplay && !comparison;
+      const levels = set && this.manager.getEnabledResolutionTuples(set);
+      const isPlot = layerState.kind === "DOTPLOT" || layerState.kind === "MODDOTPLOT";
+      const selectLevel = projected && isPlot ? selectProjectedPlotResolution : selectNearestResolution;
+      const native = levels?.length ? selectLevel(levels, resolution) : nativePrimary;
       const size = sequence
         ? (this.manager.mapManager.contigDimensionHolder.prefix_sum_bp.at(-1) ?? 0) / coordinateBaseBp
         : projected || comparison || layerState.assembly

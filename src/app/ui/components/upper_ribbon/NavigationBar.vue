@@ -786,6 +786,12 @@
               </li>
               <li><hr class="dropdown-divider" /></li>
               <li>
+                <button class="dropdown-item" type="button" :disabled="!props.mapManager || recordingDiagnostics"
+                  @click="saveMapDiagnostics">
+                  {{ recordingDiagnostics ? "Recording diagnostics…" : "Save diagnostics…" }}
+                </button>
+              </li>
+              <li>
                 <a class="dropdown-item" href="#" @click.prevent="openAbout"
                   >About HiCT…</a
                 >
@@ -1609,6 +1615,7 @@ import {
 } from "@/app/ui/useToolFastaLink";
 import { offerFastaLink } from "@/app/ui/fastaExportPrerequisite";
 import { copyText } from "@/app/core/mapmanagers/contextMenuActions";
+import { captureMapDiagnostics } from "@/app/core/mapmanagers/MapDiagnostics";
 
 import { defaultSequenceResolutions } from "@/app/core/sequence/generationDefaults";
 /* global __HICT_WEBUI_BUILD_VERSION__, __HICT_WEBUI_BUILD_COMMIT__ */
@@ -1712,6 +1719,8 @@ const renderedChangelog = computed(() => renderMarkdown(changelogText.value));
 const pendingFastaFilename = ref<string | null>(null);
 const fastaLinkReport = ref<FastaLinkResponse | null>(null);
 const layerStack = useLayersStore();
+const recordingDiagnostics = ref(false);
+let diagnosticsController: AbortController | undefined;
 const shownLayers = computed(() => layerStack.layers.filter(layer => layer.visible && !layer.error).length);
 function focusLayers() { window.dispatchEvent(new Event("hict:show-map-layers")); }
 const fileLayerMenu = ref(false);
@@ -2174,6 +2183,47 @@ function editHistory(action: "undo" | "redo"): void {
 }
 function showEditHistory(): void {
   window.dispatchEvent(new Event("hict:show-edit-history"));
+}
+
+async function saveMapDiagnostics(): Promise<void> {
+  const manager = props.mapManager;
+  if (!manager || recordingDiagnostics.value) return;
+  const controller = new AbortController();
+  diagnosticsController = controller;
+  recordingDiagnostics.value = true;
+  try {
+    const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
+    const destination = await prepareFileSave(`hict-diagnostics-${stamp}.json`, "other");
+    if (!destination || controller.signal.aborted) return;
+    const version = props.networkManager.requestManager.getBackendVersion()
+      .then((value) => typeof value === "string" ? value : value.version)
+      .catch(() => undefined);
+    const layers = layerStack.layers.map((layer) => ({
+      id: layer.id,
+      name: layer.displayName,
+      kind: layer.kind,
+      visible: layer.visible,
+      nativeBp: layer.assembly ? [...manager.viewAndLayersManager.resolutions]
+        : layer.compatibility?.secondaryResolutions?.slice() ?? [],
+    }));
+    toast.message("Recording diagnostics for 30 seconds. Reproduce the issue on the map.");
+    const captured = await captureMapDiagnostics(manager.viewAndLayersManager.tileActivity, controller.signal);
+    const blob = new Blob([JSON.stringify({
+      schemaVersion: 1,
+      version: { app: await version, webUi: __HICT_WEBUI_BUILD_VERSION__,
+        webUiCommit: __HICT_WEBUI_BUILD_COMMIT__ },
+      layers,
+      ...captured,
+    }, null, 2)], { type: "application/json" });
+    if (controller.signal.aborted) return;
+    const result = await destination.write(blob);
+    if (result.status === "saved") toast.success("Diagnostics saved.");
+  } catch (error) {
+    if (!controller.signal.aborted) reportFailure("Save diagnostics", error);
+  } finally {
+    recordingDiagnostics.value = false;
+    diagnosticsController = undefined;
+  }
 }
 let pendingFastaExport:
   | { manager: ContactMapManager; resume: () => void }
@@ -2894,6 +2944,8 @@ watch(
   }
 );
 
+watch(() => props.mapManager, () => diagnosticsController?.abort());
+
 function openTrackManagerFromEvent(): void {
   trackManagerOpen.value = "tracks";
 }
@@ -2910,6 +2962,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  diagnosticsController?.abort();
   ++updateStatusGeneration;
   window.clearTimeout(updateStatusTimer);
   window.removeEventListener("keydown", fileShortcut);
