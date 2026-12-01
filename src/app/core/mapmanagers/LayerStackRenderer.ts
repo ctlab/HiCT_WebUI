@@ -1,6 +1,9 @@
 import TileLayer from "ol/layer/Tile";
 import TileGrid from "ol/tilegrid/TileGrid";
+import { equals } from "ol/array";
 import type { Extent } from "ol/extent";
+import type { FrameState } from "ol/Map";
+import { getUid } from "ol/util";
 import { useLayersStore, type DataLayer } from "@/app/stores/layersStore";
 import { VersionedXYZContactMapSource } from "../VersionedXYZSource";
 import type { HiCViewAndLayersManager } from "./HiCViewAndLayersManager";
@@ -13,7 +16,50 @@ import {
   type SourceResolutionDescriptorSet,
 } from "./resolutionModel";
 
-type StackTile = TileLayer<VersionedXYZContactMapSource>;
+class StackTile extends TileLayer<VersionedXYZContactMapSource> {
+  private painted?: {
+    element: HTMLElement;
+    source: VersionedXYZContactMapSource;
+    revision: number;
+    pixels: number;
+    projection: FrameState["viewState"]["projection"];
+    view: number[];
+    appearance: unknown[];
+    tileUse: FrameState["usedTiles"][string];
+    tileWant: FrameState["wantedTiles"][string];
+  };
+
+  public override render(frame: FrameState | null, target: HTMLElement): HTMLElement | null {
+    const source = this.getSource();
+    if (!frame || !source) return super.render(frame, target);
+    const state = frame.layerStatesArray[frame.layerIndex];
+    const { center, rotation, resolution, projection } = frame.viewState;
+    const view = [...center, rotation, resolution, frame.pixelRatio, ...frame.size];
+    const appearance = [state.opacity, this.get("blend"), ...(state.extent ?? [])];
+    const uid = getUid(source);
+    const painted = this.painted;
+    // Another layer can receive tiles and schedule a frame while this layer's
+    // view and pixels are unchanged. Reuse its canvas and retain its queue input.
+    if (painted?.source === source && painted.revision === source.getRevision() &&
+        painted.pixels === source.loadedPixelRevision && painted.projection === projection &&
+        equals(painted.view, view) && equals(painted.appearance, appearance)) {
+      frame.usedTiles[uid] = painted.tileUse;
+      frame.wantedTiles[uid] = painted.tileWant;
+      return painted.element;
+    }
+    const element = super.render(frame, target);
+    this.painted = element ? {
+      element, source, revision: source.getRevision(), pixels: source.loadedPixelRevision, projection, view, appearance,
+      tileUse: frame.usedTiles[uid] ?? {}, tileWant: frame.wantedTiles[uid] ?? {},
+    } : undefined;
+    return element;
+  }
+
+  public override unrender(): void {
+    this.painted = undefined;
+    super.unrender();
+  }
+}
 
 interface RenderedLayer {
   layer: StackTile;
@@ -170,7 +216,7 @@ export class LayerStackRenderer {
         projected ? nativePrimary.bpResolution : "", sampleFactor, sequence].join("/");
       let entry = existing;
       if (!entry) {
-        const layer = new TileLayer<VersionedXYZContactMapSource>({
+        const layer = new StackTile({
           visible: false,
           className: `ol-layer hict-data-layer-${layerState.id}`,
         });

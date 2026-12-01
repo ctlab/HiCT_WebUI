@@ -54,6 +54,7 @@ type TileResponseStatistics = {
 
 class VersionedXYZContactMapSource extends XYZ {
   protected sourceVersion: number;
+  private pixelRevision = 0;
   private tileGeneration = 0;
   private readonly figureTileContexts = new WeakMap<object, string>();
   private tileRequestEpoch = 0;
@@ -86,6 +87,7 @@ class VersionedXYZContactMapSource extends XYZ {
     this.maximumTileImageLength = 1024 + Math.ceil((pixels * 4 * 1.02 * 4) / 3);
     if (this.grid || this.sequenceScale)
       this.tileCache.setSize(this.projectedCacheLimit(pixels));
+    this.on("tileloadend", () => ++this.pixelRevision);
     this.on("tileloaderror", ({ tile }) => this.failFigureTile(tile));
     this.setTileLoadFunction((tile, src) => {
       const captureId = new URL(src, window.location.href).searchParams.get(
@@ -118,6 +120,10 @@ class VersionedXYZContactMapSource extends XYZ {
       this.loadPngTile(imageTile, image, src);
     });
     this.do_reload();
+  }
+
+  public get loadedPixelRevision(): number {
+    return this.pixelRevision;
   }
 
   public override getTile(
