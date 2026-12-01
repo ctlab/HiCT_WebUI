@@ -74,11 +74,20 @@
       </label>
       </template>
       <template v-if="layer.kind === 'HIC'">
-        <label v-if="!stage || stage === 'Normalization'" class="layer-field">Normalization
-          <select v-model="weights" class="form-select form-select-sm">
-            <option value="none">None</option><option value="file">Weights from file</option>
+        <div v-if="!stage || stage === 'Normalization'" class="layer-normalization">
+          <label :for="normalizationSelectId">Normalization</label>
+          <select :id="normalizationSelectId" v-model="weights" class="form-select form-select-sm"
+            :aria-describedby="weights === 'sqrt' && coverageApplied ? coverageHelpId : undefined">
+            <option value="none">None</option>
+            <option v-if="normalizationSource" value="sqrt">Square-root coverage</option>
+            <option value="file">Weights from file</option>
           </select>
-        </label>
+        </div>
+        <template v-if="(!stage || stage === 'Normalization') && weights === 'sqrt'">
+          <progress v-if="coverageProgress !== undefined" class="w-100" :value="coverageProgress" max="1"
+            aria-label="Square-root coverage" />
+          <CoverageExplanation v-else-if="coverageApplied" :help-id="coverageHelpId" />
+        </template>
         <template v-if="!stage || stage === 'Displayed signal'">
           <div class="layer-field">
             <strong>Displayed signal</strong>
@@ -119,6 +128,14 @@
         <label v-if="layer.kind === 'HIC'" class="layer-field">Log base
           <input v-model.number="logBase" :disabled="custom" type="number" class="form-control form-control-sm" />
         </label>
+        <label v-if="layer.kind === 'HIC'" class="layer-field">Scaling across zoom
+          <select v-model="scaling" aria-label="Scaling across zoom" :disabled="custom" class="form-select form-select-sm">
+            <option value="none">None</option>
+            <option value="linear">Linear scaling</option>
+            <option value="quadratic">Quadratic scaling</option>
+            <option v-if="scaling === 'both'" value="both" disabled>Linear and quadratic (legacy)</option>
+          </select>
+        </label>
         <fieldset class="threshold-grid" :disabled="custom">
           <label>Slider minimum<input v-model.number="sliderMin" type="number" step="any" class="form-control form-control-sm" /></label>
           <label>Slider maximum<input v-model.number="sliderMax" type="number" step="any" class="form-control form-control-sm" /></label>
@@ -129,8 +146,9 @@
         {{ applying ? "Applying…" : "Apply" }}
       </button>
       <div v-if="!stage || stage === 'Colours'" class="preset-actions">
-        <select class="form-select form-select-sm" aria-label="Visualization preset" @change="loadPreset">
+        <select class="form-select form-select-sm" aria-label="Visualization preset" :disabled="!options || applying" @change="loadPreset">
           <option value="">Choose a preset…</option>
+          <option v-for="preset in builtinPresets" :key="`builtin-${preset.option_id}`" :value="`builtin-${preset.option_id}`">{{ preset.name }}</option>
           <option v-for="preset in kindPresets" :key="preset.option_id" :value="preset.option_id">{{ preset.name }}</option>
         </select>
         <button type="button" class="btn btn-sm btn-outline-primary" :aria-expanded="managePresets"
@@ -149,7 +167,9 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
+import { ColorTranslator } from "colortranslator";
 import type { ContactMapManager } from "@/app/core/mapmanagers/ContactMapManager";
+import type { NormalizationSource, NormalizationWeightMode } from "@/app/core/net/api/RequestManager";
 import type { LayerHalf } from "@/app/core/net/api/request";
 import { formatSignal } from "@/app/core/format/formatSignal";
 import { isValidLogBase } from "@/app/core/visualization/signalProfile";
@@ -164,12 +184,17 @@ import {
   buildCurve, curveParts, logarithmicPosition, MAX_CURVE_POINTS, prepareColorFraction, valueFractionFromLog, type CurveMode,
 } from "@/app/core/visualization/colorMidpoint";
 import { histogramScale, validHistogramView, type HistogramRange } from "@/app/core/visualization/histogramView";
-import { deserializeVisualizationOptions, serializeVisualizationOptions } from "@/app/core/visualization/presetCatalog";
+import { prepareCoverage } from "@/app/core/visualization/coverageNormalization";
+import { deserializeVisualizationOptions, loadBuiltinVisualizationPresets, serializeVisualizationOptions,
+  type VisualizationPresetRecord } from "@/app/core/visualization/presetCatalog";
+import { applyVisualizationDraft } from "@/app/core/visualization/visualizationDrafts";
 import { useDotplotResultsStore } from "@/app/stores/dotplotResultsStore";
 import { useLayersStore, type DataLayer, type LayerBlend } from "@/app/stores/layersStore";
 import { useSessionStore } from "@/app/stores/sessionStore";
+import { useStyleStore } from "@/app/stores/styleStore";
 import { reportFailure } from "@/app/ui/reportFailure";
 import AdvancedSection from "../common/AdvancedSection.vue";
+import CoverageExplanation from "../common/CoverageExplanation.vue";
 import GradientStopEditor from "./GradientStopEditor.vue";
 import SignalRangeControl from "./SignalRangeControl.vue";
 import ViewportSignalHistogram from "./ViewportSignalHistogram.vue";
@@ -200,7 +225,21 @@ const sliderMax = ref<number | "">("");
 const logScale = ref(false);
 const logBase = ref(2);
 const logSignal = ref(false);
-const weights = ref<"file" | "none">("none");
+const weights = ref<"file" | "none" | "sqrt">("none");
+const scaling = ref<"none" | "linear" | "quadratic" | "both">("none");
+const normalizationSource = computed<NormalizationSource | undefined>(() => {
+  const path = props.layer.path;
+  if (!path || props.layer.kind !== "HIC") return;
+  if (path === (session.openMapFilename || props.manager.getOptions().filename)
+      && (props.layer.assembly || stack.firstNonAssembly?.id === props.layer.id)) return "PRIMARY";
+  if (path === session.secondaryMapFilename && stack.firstNonAssembly?.id === props.layer.id) return "SECONDARY";
+});
+const coverageProgress = ref<number>();
+const coverageApplied = ref(false);
+const coverageHelpId = computed(() => `layer-coverage-help-${props.layer.id}-${props.stage ?? "sidebar"}`);
+const normalizationSelectId = computed(() => `layer-normalization-${props.layer.id}-${props.stage ?? "sidebar"}`);
+const presetAppearance = shallowRef<Pick<VisualizationPresetRecord, "backgroundColor" | "trackStyles">>();
+const presetDraft = ref(false);
 const signalMode = ref<SignalDisplayMode>("OBSERVED");
 const gamma = ref(1);
 const curveData = ref<number[]>();
@@ -214,6 +253,8 @@ const presetName = ref("");
 const managePresets = ref(false);
 const kindPresets = computed(() => session.savedVisualizationPresets.filter(
   preset => preset.layerKind === props.layer.kind && preset.layerPipeline?.mode !== "CUSTOM"));
+const contactPresets = loadBuiltinVisualizationPresets().filter(preset => !preset.action && !preset.renderPipeline);
+const builtinPresets = computed(() => props.layer.kind === "HIC" ? contactPresets : []);
 const curve = computed(() => curveParts(curveData.value));
 const transfer = computed(() => prepareColorFraction(gamma.value, curveData.value, curveMode.value));
 const manualView = ref<HistogramRange>();
@@ -238,16 +279,25 @@ function readOptions(value: VisualizationOptions, fromPreset = false) {
     transparentBelow.value = gradient instanceof MultiStopGradient ? gradient.transparentBelowLower : sequence.value;
     updatedStops.value = false;
   }
-  weights.value = value.applyCoolerWeights ? "file" : "none";
+  const source = normalizationSource.value;
+  coverageApplied.value = !!source && value.applyCoolerWeights === true && !fromPreset
+    && props.manager.networkManager.requestManager.getNormalizationWeightsMode(source) === "SQRT_COVERAGE";
+  weights.value = value.applyCoolerWeights ? (coverageApplied.value ? "sqrt" : "file") : "none";
+  scaling.value = value.resolutionScaling ? (value.resolutionLinearScaling ? "both" : "quadratic")
+    : value.resolutionLinearScaling ? "linear" : "none";
   signalMode.value = value.signalDisplayMode;
   const savedLogBase = Math.abs(value.postLogBase);
   logBase.value = isValidLogBase(savedLogBase) ? savedLogBase : 2;
   logSignal.value = isValidLogBase(value.postLogBase);
   appliedOptions.value = value;
+  presetAppearance.value = undefined;
+  presetDraft.value = fromPreset;
   if (fromPreset) manualView.value = undefined;
 }
 
-watch(options, value => { if (value) readOptions(value); }, { immediate: true });
+watch(options, value => {
+  if (value && !presetDraft.value) readOptions(value);
+}, { immediate: true });
 onMounted(() => {
   props.manager.getMap().on("rendercomplete", readNativeRange);
   readNativeRange();
@@ -399,16 +449,55 @@ async function apply() {
     : new MultiStopGradient(stops.value, lower.value, upper.value, transparentBelow.value, gamma.value,
         curveData.value, curveMode.value);
   applying.value = true;
+  const source = normalizationSource.value;
+  const manager = props.manager;
+  const requests = manager.networkManager.requestManager;
+  const appearance = presetAppearance.value;
+  const weightsChoice = weights.value;
+  let oldMode: NormalizationWeightMode | undefined;
   try {
     const postLogBase = props.layer.kind === "HIC"
       ? (logSignal.value ? logBase.value : -logBase.value) : previous?.postLogBase ?? 0;
-    await props.manager.viewAndLayersManager.setLayerVisualization(props.layer.id,
+    if (source && weightsChoice !== "none") {
+      const mode = weightsChoice === "sqrt" ? "SQRT_COVERAGE" : "FILE";
+      const current = requests.getNormalizationWeightsMode(source);
+      if (current !== mode) {
+        if (mode === "SQRT_COVERAGE") {
+          coverageProgress.value = 0;
+          const outcome = await prepareCoverage(requests, status => { coverageProgress.value = status.progress; },
+            { source, shouldStop: () => manager.isDisposed });
+          if (!outcome.ok) {
+            if (!outcome.cancelled) throw new Error(outcome.message);
+            return;
+          }
+        }
+        await requests.selectNormalizationWeights(mode, source);
+        oldMode = current;
+      }
+    }
+    if (manager.isDisposed) return;
+    const useWeights = props.layer.kind === "HIC" && weightsChoice !== "none";
+    const policy = useWeights && previous?.coolerWeightsNaNPolicy === "DISABLE_WEIGHTS"
+      ? "REPLACE_NANS_WITH_ZERO" : previous?.coolerWeightsNaNPolicy;
+    const applied = await manager.viewAndLayersManager.setLayerVisualization(props.layer.id,
       new VisualizationOptions(previous?.preLogBase ?? 0, postLogBase,
-        !sequence.value && weights.value === "file", previous?.resolutionScaling, previous?.resolutionLinearScaling,
+        useWeights, scaling.value === "quadratic" || scaling.value === "both",
+        scaling.value === "linear" || scaling.value === "both",
         gradient, previous?.autoThresholdEnabled, previous?.autoThresholdQuantile, sequence.value ? "OBSERVED" : signalMode.value,
-        previous?.coolerWeightsNaNPolicy, previous?.coolerWeightsHaveNaNs, previous?.coolerWeightsNaNCount, previous?.diagonalMask));
-  } catch (error) { reportFailure("Apply layer settings", error); }
-  finally { applying.value = false; }
+        policy, previous?.coolerWeightsHaveNaNs, previous?.coolerWeightsNaNCount, previous?.diagonalMask));
+    readOptions(applied);
+    if (appearance && source === "PRIMARY" && !manager.isDisposed) {
+      useStyleStore().setMapBackground(new ColorTranslator(appearance.backgroundColor, { legacyCSS: true }));
+      if (appearance.trackStyles) manager.getLayersManager().applyTrackStylePreset(appearance.trackStyles);
+    }
+  } catch (error) {
+    if (oldMode && source && !manager.isDisposed)
+      await requests.selectNormalizationWeights(oldMode, source).catch(rollback => reportFailure("Restore layer normalization", rollback));
+    reportFailure("Apply layer settings", error);
+  } finally {
+    coverageProgress.value = undefined;
+    applying.value = false;
+  }
 }
 async function resetPipeline() {
   try { await props.manager.viewAndLayersManager.setLayerPipelineOutput(props.layer.id, { mode: "STANDARD" }); }
@@ -427,6 +516,16 @@ function savePreset() {
 }
 function loadPreset(event: Event) {
   const select = event.target as HTMLSelectElement;
+  const builtin = builtinPresets.value.find(item => `builtin-${item.option_id}` === select.value);
+  if (builtin) {
+    const thresholds = builtin.signalThresholds;
+    readOptions(thresholds ? applyVisualizationDraft(builtin.options, {
+      minSignal: thresholds.lowerSignalBound,
+      maxSignal: thresholds.upperSignalBound,
+    }) : builtin.options, true);
+    presetAppearance.value = builtin;
+    return;
+  }
   const preset = kindPresets.value.find(item => String(item.option_id) === select.value);
   if (!preset?.options) return;
   try { readOptions(deserializeVisualizationOptions(preset.options), true); }
@@ -447,6 +546,8 @@ function loadPreset(event: Event) {
 .hict-opacity .form-range { flex:1; min-width:40px; }
 .layer-field { display:flex; align-items:center; justify-content:space-between; gap:12px; }
 .layer-field .form-select,.layer-field .form-control { max-width:170px; }
+.layer-normalization { display: flex; flex-direction: column; gap: 0.2rem; }
+.layer-normalization select { width: 100%; min-width: 0; }
 .threshold-grid { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 12px; }
 .slider-spacing { display: flex; align-items: center; gap: 7px; }
 .scale-choice { display: inline-flex; gap: 1px; border: 1px solid #d0d5dd; padding: 2px;

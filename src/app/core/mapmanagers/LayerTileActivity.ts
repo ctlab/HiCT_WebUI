@@ -9,11 +9,18 @@ export interface LayerTileMetadata {
 }
 
 export function readLayerTileMetadata(response: XMLHttpRequest): LayerTileMetadata | undefined {
-  const path = response.getResponseHeader("x-hict-tile-path");
+  if (response.status < 200 || response.status >= 300) return;
+  const headers = new Map<string, string>();
+  for (const line of response.getAllResponseHeaders().split(/\r?\n/)) {
+    const separator = line.indexOf(":");
+    if (line.startsWith("x-hict-tile-") && separator > 0)
+      headers.set(line.slice(0, separator), line.slice(separator + 1).trim());
+  }
+  const path = headers.get("x-hict-tile-path");
   if (path !== "native" && path !== "projected" && path !== "sequence-bp") return;
-  const nativeBp = Number(response.getResponseHeader("x-hict-tile-native-bp") ?? NaN);
-  const readCells = Number(response.getResponseHeader("x-hict-tile-read-cells") ?? NaN);
-  const serverMs = Number(response.getResponseHeader("x-hict-tile-ms") ?? NaN);
+  const nativeBp = Number(headers.get("x-hict-tile-native-bp"));
+  const readCells = Number(headers.get("x-hict-tile-read-cells"));
+  const serverMs = Number(headers.get("x-hict-tile-ms"));
   if (nativeBp <= 0 || ![nativeBp, readCells, serverMs].every(Number.isFinite)) return;
   return { path, nativeBp, readCells, serverMs };
 }

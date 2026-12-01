@@ -2,7 +2,7 @@
   <Teleport to="body">
     <div class="modal-backdrop fade show"></div>
     <div ref="dialog" class="modal fade show d-block" tabindex="-1" role="dialog"
-      aria-label="Rendering pipeline" aria-modal="true" @keydown.esc.stop="emit('dismissed')">
+      aria-label="Rendering pipeline" aria-modal="true">
       <div class="modal-dialog modal-xl modal-dialog-scrollable">
         <div class="modal-content">
           <div class="modal-header">
@@ -90,6 +90,8 @@ import type { ContactMapManager } from "@/app/core/mapmanagers/ContactMapManager
 import type { LayerPipelineOutput } from "@/app/core/net/api/request";
 import { useLayersStore, type DataLayer } from "@/app/stores/layersStore";
 import { useSessionStore } from "@/app/stores/sessionStore";
+import { useEscDismissableDialog } from "@/app/ui/escapeDialogRegistry";
+import { useModalFocus } from "@/app/ui/modalFocus";
 import { reportFailure } from "@/app/ui/reportFailure";
 import { layerSwatch, layerPlacement } from "../sidebar/layerLabels";
 import LayerSettings from "../sidebar/LayerSettings.vue";
@@ -99,7 +101,9 @@ const emit = defineEmits<{ (event: "dismissed"): void }>();
 type Stage = "Curve" | "Colours" | "Normalization" | "Displayed signal";
 const stack = useLayersStore();
 const session = useSessionStore();
-const dialog = ref<HTMLElement>();
+const dialog = ref<HTMLElement | null>(null);
+useModalFocus(dialog);
+useEscDismissableDialog({ priority: 1065, isOpen: () => true, requestClose: () => emit("dismissed") });
 const selected = computed(() => stack.selected ?? stack.layers[0]);
 const stages = computed<Stage[]>(() => selected.value?.kind === "HIC"
   ? ["Normalization", "Displayed signal", "Curve", "Colours"] : ["Curve", "Colours"]);
@@ -132,7 +136,6 @@ watch(activeOutput, output => {
   if (output?.mode === "CUSTOM") expressionText.value = JSON.stringify(output.expression, null, 2);
 }, { immediate: true });
 onMounted(() => {
-  dialog.value?.focus();
   void props.manager.networkManager.requestManager.getRenderPipelineConfig(true).then(setConfig)
     .catch(error => reportFailure("Read layer pipeline", error));
 });

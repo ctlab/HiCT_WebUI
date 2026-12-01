@@ -13,6 +13,9 @@ class Request {
   getResponseHeader(name) {
     return this.headers[name] ?? null;
   }
+  getAllResponseHeaders() {
+    return Object.entries(this.headers).map(([name, value]) => `${name}: ${value}\r\n`).join("");
+  }
   addEventListener(name, fn) {
     this.listeners[name] = fn;
   }
