@@ -1,12 +1,16 @@
 <template>
   <Teleport v-if="!linkingFasta" to="body">
-    <div class="analysis-backdrop"></div>
+    <div v-if="modal" class="analysis-backdrop"></div>
     <section
       class="analysis-modal"
-      :class="{ 'moddotplot-modal': !alignment, 'finished-dotplot': delivered && job?.resultSet }"
+      :class="{
+        'moddotplot-modal': !alignment,
+        'finished-dotplot': delivered && job?.resultSet,
+        'selecting-dotplot-region': !modal,
+      }"
       ref="modalFocusElement"
       role="dialog"
-      aria-modal="true"
+      :aria-modal="modal"
       aria-labelledby="moddotplot-title"
     >
       <form class="modal-content" @submit.prevent="start">
@@ -20,6 +24,14 @@
           ></button>
         </header>
         <div class="modal-body">
+          <div v-if="!delivered && previousResult" class="dotplot-result-ready mb-3">
+            <strong>{{ previousResult.name }}</strong>
+            <div>
+              {{ previousResult.regionCount }}
+              {{ previousResult.regionCount === 1 ? "region" : "regions" }}
+              ({{ formatEstimateBytes(previousResult.bytes) }})
+            </div>
+          </div>
           <p v-if="error" class="alert alert-danger" role="alert">
             {{ error }}
           </p>
@@ -51,7 +63,18 @@
             <label for="moddotplot-scope" class="form-label"
               >Analysis scope</label
             >
+            <output
+              v-if="continuing"
+              id="moddotplot-scope"
+              class="form-control mb-1"
+            >
+              {{ selection ? `Selected region · ${regionDimensions(selection)}` : "Select a region on the map" }}
+            </output>
+            <p v-if="continuing" class="form-text mb-3">
+              Ctrl+drag on the map to select a region.
+            </p>
             <select
+              v-else
               id="moddotplot-scope"
               v-model="scope"
               class="form-select mb-3"
@@ -464,7 +487,7 @@
             v-if="delivered"
             type="button"
             class="btn btn-primary"
-            @click="emit('dismissed')"
+            @click="generateAnotherRegion"
           >
             Generate another region
           </button>
@@ -494,6 +517,7 @@ import { useSequenceReadiness } from "./useSequenceReadiness";
 import SequenceGapSettings from "./SequenceGapSettings.vue";
 import { useUiSettingsStore } from "@/app/stores/uiSettingsStore";
 import type { ContactMapManager } from "@/app/core/mapmanagers/ContactMapManager";
+import type { RegionBounds } from "@/app/core/mapmanagers/regionSelection";
 import {
   SequenceAnalysisRequest,
   type SequenceAnalysisJob,
@@ -561,17 +585,26 @@ const unavailableReason = computed(() =>
 );
 // eslint-disable-next-line vue/no-setup-props-destructure
 const view = props.mapManager.viewAndLayersManager;
-const entityRange = view.getSelectedEntityRange();
-const selection = view.getRegionBounds() ?? (entityRange ? {
-  rowStart: entityRange.startBP,
-  rowEnd: entityRange.endBP,
-  columnStart: entityRange.startBP,
-  columnEnd: entityRange.endBP,
-} : null);
+function selectedRegion(): RegionBounds | undefined {
+  const region = view.getRegionBounds();
+  if (region) return region;
+  const entityRange = view.getSelectedEntityRange();
+  if (entityRange) {
+    return {
+      rowStart: entityRange.startBP,
+      rowEnd: entityRange.endBP,
+      columnStart: entityRange.startBP,
+      columnEnd: entityRange.endBP,
+    };
+  }
+}
+const initialSelection = selectedRegion();
+const continuing = ref(false);
+const selection = computed(() => continuing.value ? selectedRegion() : initialSelection);
 const currentView = view.regionFromExtent(
   props.mapManager.getView().calculateExtent(props.mapManager.getMap().getSize())
 );
-function regionDimensions(region: NonNullable<typeof selection>): string {
+function regionDimensions(region: RegionBounds): string {
   return `${formatLength(region.rowEnd - region.rowStart)} × ${formatLength(region.columnEnd - region.columnStart)}`;
 }
 const k = ref(21);
@@ -607,7 +640,7 @@ const resolutions = computed(() => {
   if (detail.value !== "custom") return [detail.value];
   return [...new Set(resolutionTokens.value.map(asResolution).filter(Number.isFinite))].sort((a, b) => a - b);
 });
-const scope = ref<"assembly" | "selection" | "view">(selection ? "selection" : "assembly");
+const scope = ref<"assembly" | "selection" | "view">(initialSelection ? "selection" : "assembly");
 const identity = ref(80),
   sketchSize = ref(1000),
   delta = ref(0.5);
@@ -638,7 +671,7 @@ const jobOptions = computed<SequenceOverlayOptions>(() => ({
   gapLengthBp: uiSettings.sequenceGapLengthBp,
   scope: scope.value === "assembly" ? "assembly" : "selection",
   displayMode: displayMode.value,
-  region: (scope.value === "view" ? currentView : scope.value === "selection" ? selection : null) ?? undefined,
+  region: scope.value === "view" ? currentView : scope.value === "selection" ? selection.value : undefined,
   resolutions: resolutions.value,
   mergeCompatible: mergeCompatible.value,
   ...(alignment
@@ -750,7 +783,8 @@ watch(
     cost.value = null;
     costError.value = "";
     acceptLargeOutput.value = false;
-    if (invalid || unavailable || !sizes.length) return;
+    if (invalid || unavailable || !sizes.length ||
+        (scope.value === "selection" && !selection.value)) return;
     const options = jobOptions.value;
     let active = true;
     const timer = window.setTimeout(async () => {
@@ -769,9 +803,10 @@ watch(
   { immediate: true, flush: "sync" }
 );
 watch(scope, (value) => {
-  displayMode.value = value === "assembly" ? "below" : "overlay";
+  if (!continuing.value) displayMode.value = value === "assembly" ? "below" : "overlay";
 });
 const job = ref<SequenceAnalysisJob | null>(null);
+const previousResult = ref<SequenceAnalysisJob["resultSet"]>();
 const dotplotResults = useDotplotResultsStore();
 const savingResult = ref(false);
 function openResults(): void {
@@ -793,9 +828,9 @@ async function saveResult(): Promise<void> {
 }
 const delivered = ref(false);
 const resultDisplayText = computed(() => ({
-  below: "is in Layers",
-  above: "is in Layers",
-  overlay: "is in Layers",
+  below: "is shown below the diagonal",
+  above: "is shown above the diagonal",
+  overlay: "is shown as an overlay",
   none: "is saved",
 }[displayMode.value]));
 function deferResult(): void {
@@ -823,8 +858,10 @@ const busy = computed(
     (!!job.value &&
       ["submitted", "preparing", "running"].includes(job.value.status))
 );
+const modal = computed(() => !continuing.value || delivered.value || busy.value);
 const generateDisabledReason = computed(() => {
   if (busy.value) return "Analysis is in progress.";
+  if (scope.value === "selection" && !selection.value) return "Select a region on the map";
   if (unavailableReason.value) return unavailableReason.value;
   if (resolutionError.value) return resolutionError.value;
   if (!resolutions.value.length) return "Choose at least one resolution.";
@@ -841,9 +878,18 @@ let disposed = false,
   session: string | undefined;
 useEscDismissableDialog({
   priority: 1070,
-  isOpen: () => !linkingFasta.value,
+  isOpen: () => !linkingFasta.value && (modal.value ||
+    !!modalFocusElement.value?.contains(document.activeElement)),
   requestClose: () => emit("dismissed"),
 });
+function generateAnotherRegion(): void {
+  previousResult.value = job.value?.resultSet;
+  job.value = null;
+  error.value = "";
+  delivered.value = false;
+  continuing.value = true;
+  scope.value = "selection";
+}
 onBeforeUnmount(() => {
   disposed = true;
   window.clearTimeout(timer);
@@ -978,7 +1024,7 @@ async function cancel() {
 }
 
 const modalFocusElement = ref<HTMLElement | null>(null);
-useModalFocus(modalFocusElement, () => !linkingFasta.value);
+useModalFocus(modalFocusElement, () => !linkingFasta.value && modal.value);
 </script>
 <style scoped>
 .dotplot-result-ready {
@@ -1018,6 +1064,11 @@ useModalFocus(modalFocusElement, () => !linkingFasta.value);
 }
 .finished-dotplot {
   width: min(560px, 96vw);
+}
+.selecting-dotplot-region {
+  inset: 3vh 1rem auto auto;
+  transform: none;
+  width: min(520px, 48vw);
 }
 .analysis-modal .modal-body {
   max-height: 77vh;
