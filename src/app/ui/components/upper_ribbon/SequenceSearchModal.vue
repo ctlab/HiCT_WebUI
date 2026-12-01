@@ -1,5 +1,5 @@
 <template>
-  <Teleport to="body">
+  <Teleport v-if="!linkingFasta" to="body">
     <div class="sequence-backdrop"></div>
     <section
       class="sequence-modal"
@@ -35,7 +35,7 @@
               type="button"
               class="btn btn-sm btn-primary me-2"
               :disabled="busy"
-              @click="emit('linkFasta')"
+              @click="linkFasta"
             >
               Link FASTA…
             </button>
@@ -510,6 +510,7 @@
 
 <script setup lang="ts">
 import AdvancedSection from "@/app/ui/components/common/AdvancedSection.vue";
+import { useToolFastaLink } from "@/app/ui/useToolFastaLink";
 import { useModalFocus } from "@/app/ui/modalFocus";
 import { extractErrorMessage } from "@/app/core/net/api/errorMessage";
 import { ref, computed, onBeforeUnmount, watch } from "vue";
@@ -533,7 +534,7 @@ const props = defineProps<{
   initialRemote?: boolean;
   initialSelection?: boolean;
 }>();
-const emit = defineEmits<{ (e: "dismissed"): void; (e: "linkFasta"): void }>();
+const emit = defineEmits<{ (e: "dismissed"): void }>();
 // Capture requests once per dialog. Local delivery is guarded by the original history session.
 // eslint-disable-next-line vue/no-setup-props-destructure
 const requestManager =
@@ -616,6 +617,10 @@ const saveReusable = ref(false),
   overwrite = ref(false),
   outputFilename = ref("");
 const readiness = useSequenceReadiness(manager);
+const { linkingFasta, linkFasta } = useToolFastaLink(
+  () => props.mapManager,
+  readiness.refresh
+);
 const blastAvailable = computed(() => readiness.available("blastn"));
 const blastUnavailableReason = computed(() => readiness.reason("blastn"));
 const unavailableReason = computed(() =>
@@ -673,7 +678,7 @@ let sourceSession: string | undefined;
 let tracksBeforeDelivery: Set<string> | undefined;
 useEscDismissableDialog({
   priority: 1070,
-  isOpen: () => true,
+  isOpen: () => !linkingFasta.value,
   requestClose: () => emit("dismissed"),
 });
 onBeforeUnmount(() => {
@@ -894,7 +899,7 @@ async function cancel() {
 }
 
 const modalFocusElement = ref<HTMLElement | null>(null);
-useModalFocus(modalFocusElement);
+useModalFocus(modalFocusElement, () => !linkingFasta.value);
 </script>
 
 <style scoped>

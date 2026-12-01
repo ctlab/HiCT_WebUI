@@ -1,5 +1,5 @@
 <template>
-  <Teleport to="body">
+  <Teleport v-if="!linkingFasta" to="body">
     <div class="analysis-backdrop"></div>
     <section
       class="analysis-modal"
@@ -34,7 +34,7 @@
               type="button"
               class="btn btn-sm btn-primary me-2"
               :disabled="busy"
-              @click="emit('linkFasta')"
+              @click="linkFasta"
             >
               Link FASTA…
             </button>
@@ -485,6 +485,7 @@
 <script setup lang="ts">
 import SequenceEstimateCallout from "./SequenceEstimateCallout.vue";
 import AdvancedSection from "@/app/ui/components/common/AdvancedSection.vue";
+import { useToolFastaLink } from "@/app/ui/useToolFastaLink";
 import { useModalFocus } from "@/app/ui/modalFocus";
 import { extractErrorMessage } from "@/app/core/net/api/errorMessage";
 import { showFailure } from "@/app/ui/reportFailure";
@@ -545,12 +546,16 @@ const primaryAlignmentOptions = alignmentOptions.filter(
 const advancedAlignmentOptions = alignmentOptions.filter((option) =>
   advancedAlignmentKeys.includes(option.key)
 );
-const emit = defineEmits<{ (e: "dismissed"): void; (e: "linkFasta"): void }>();
+const emit = defineEmits<{ (e: "dismissed"): void }>();
 // The dialog is mounted per use (v-if) and bound to one map, so these reads never go stale.
 // eslint-disable-next-line vue/no-setup-props-destructure
 const api = props.mapManager.networkManager.requestManager,
   notifications = useNotificationCenterStore();
 const readiness = useSequenceReadiness(api);
+const { linkingFasta, linkFasta } = useToolFastaLink(
+  () => props.mapManager,
+  readiness.refresh
+);
 const unavailableReason = computed(() =>
   readiness.reason(alignment ? "dotplot" : "hict-moddotplot")
 );
@@ -836,7 +841,7 @@ let disposed = false,
   session: string | undefined;
 useEscDismissableDialog({
   priority: 1070,
-  isOpen: () => true,
+  isOpen: () => !linkingFasta.value,
   requestClose: () => emit("dismissed"),
 });
 onBeforeUnmount(() => {
@@ -973,7 +978,7 @@ async function cancel() {
 }
 
 const modalFocusElement = ref<HTMLElement | null>(null);
-useModalFocus(modalFocusElement);
+useModalFocus(modalFocusElement, () => !linkingFasta.value);
 </script>
 <style scoped>
 .dotplot-result-ready {

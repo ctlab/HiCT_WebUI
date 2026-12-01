@@ -1000,13 +1000,11 @@
     kind="dotplot"
     :map-manager="props.mapManager"
     @dismissed="assemblyDotPlotOpen = false"
-    @link-fasta="startLinkFastaForTool('dotplot')"
   />
   <ModDotPlotModal
     v-if="modDotPlotOpen && props.mapManager"
     :map-manager="props.mapManager"
     @dismissed="modDotPlotOpen = false"
-    @link-fasta="startLinkFastaForTool('moddotplot')"
   />
   <DotplotResultsModal v-if="dotplotResults.dialogOpen && props.mapManager" :map-manager="props.mapManager"
     @dismissed="dotplotResults.dialogOpen = false" />
@@ -1016,10 +1014,6 @@
     :requests="props.networkManager.requestManager"
     :initial-remote="sequenceSearchRemote"
     @dismissed="sequenceSearchOpen = false"
-    @link-fasta="
-      sequenceSearchRemote = false;
-      startLinkFastaForTool('search');
-    "
   />
   <TrackManager
     v-if="trackManagerOpen"
@@ -1609,6 +1603,10 @@ import { resolveApiBase } from "@/app/core/net/apiBase";
 import AdvancedSection from "../common/AdvancedSection.vue";
 import UserGuideModal from "./UserGuideModal.vue";
 import RegionSelectionDialog from "../common/RegionSelectionDialog.vue";
+import {
+  LINK_FASTA_FOR_TOOL,
+  type ToolFastaLinkRequest,
+} from "@/app/ui/useToolFastaLink";
 import { offerFastaLink } from "@/app/ui/fastaExportPrerequisite";
 import { copyText } from "@/app/core/mapmanagers/contextMenuActions";
 
@@ -1754,8 +1752,7 @@ const {
 const fastaLinking = ref(false);
 const agpLoading = ref(false);
 const juiceboxFastaPromptOpen = ref(false);
-type FastaDependentTool = "search" | "moddotplot" | "dotplot";
-const toolAfterFastaLink = ref<null | FastaDependentTool>(null);
+let pendingToolFastaLink: ToolFastaLinkRequest | undefined;
 const pendingJuiceboxAssemblyFilename = ref("");
 const pendingJuiceboxAssemblyFastaFilename = ref("");
 const nativeProcessingStatus = ref<NativeProcessingStatusResponse | null>(null);
@@ -2551,24 +2548,25 @@ function shortFileLabel(path: string, limit = 15): string {
   return base.slice(0, prefix) + "…" + base.slice(-suffix);
 }
 
-function startLinkFastaForTool(tool: FastaDependentTool): void {
-  sequenceSearchOpen.value = false;
-  modDotPlotOpen.value = false;
-  assemblyDotPlotOpen.value = false;
-  toolAfterFastaLink.value = tool;
+function linkFastaForTool(event: Event): void {
+  const detail = (event as CustomEvent<ToolFastaLinkRequest>).detail;
+  if (!detail || detail.manager !== props.mapManager || pendingToolFastaLink)
+    return;
+  event.preventDefault();
+  pendingToolFastaLink = detail;
   onOpenFASTAFile();
 }
 
-function reopenToolAfterFastaLink(): void {
-  const tool = toolAfterFastaLink.value;
-  toolAfterFastaLink.value = null;
-  if (tool === "search") sequenceSearchOpen.value = true;
-  else if (tool === "moddotplot") modDotPlotOpen.value = true;
-  else if (tool === "dotplot") assemblyDotPlotOpen.value = true;
+function finishToolFastaLink(linked: boolean): void {
+  const request = pendingToolFastaLink;
+  pendingToolFastaLink = undefined;
+  if (request) {
+    request.resume(linked && request.manager === props.mapManager &&
+      !request.manager.isDisposed);
+  }
 }
 
 function chooseAnotherFasta(): void {
-  // Deliberately keeps toolAfterFastaLink: the user is still on the same flow.
   pendingFastaFilename.value = null;
   fastaLinkReport.value = null;
   openingFASTAFile.value = true;
@@ -2583,7 +2581,7 @@ function onOpenFASTAFile() {
 function onFASTAFileDismissed() {
   pendingFastaExport = undefined;
   openingFASTAFile.value = false;
-  toolAfterFastaLink.value = null;
+  finishToolFastaLink(false);
   pendingFastaFilename.value = null;
   fastaLinkReport.value = null;
 }
@@ -2831,7 +2829,7 @@ function cancelFastaLinkWarning(): void {
   pendingFastaExport = undefined;
   pendingFastaFilename.value = null;
   fastaLinkReport.value = null;
-  toolAfterFastaLink.value = null;
+  finishToolFastaLink(false);
 }
 
 function proceedFastaLinkWarning(): void {
@@ -2870,7 +2868,7 @@ function linkFASTA(filename: string, allowMismatch = false) {
         })
       );
       toast.message("Linked FASTA file " + filename);
-      reopenToolAfterFastaLink();
+      finishToolFastaLink(true);
       const pendingExport = pendingFastaExport;
       pendingFastaExport = undefined;
       if (
@@ -2904,6 +2902,7 @@ onMounted(() => {
   window.addEventListener("keydown", fileShortcut);
   window.addEventListener("hict:open-track-manager", openTrackManagerFromEvent);
   window.addEventListener("hict:layers-generate", generateLayerPlot);
+  window.addEventListener(LINK_FASTA_FOR_TOOL, linkFastaForTool);
   window.addEventListener("hict:link-fasta-for-export", linkFastaForExport);
   void refreshNativeProcessingStatus();
   void refreshConversionToolchainStatus();
@@ -2915,6 +2914,7 @@ onBeforeUnmount(() => {
   window.clearTimeout(updateStatusTimer);
   window.removeEventListener("keydown", fileShortcut);
   window.removeEventListener("hict:layers-generate", generateLayerPlot);
+  window.removeEventListener(LINK_FASTA_FOR_TOOL, linkFastaForTool);
   window.removeEventListener("hict:link-fasta-for-export", linkFastaForExport);
   window.removeEventListener(
     "hict:open-track-manager",
