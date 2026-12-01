@@ -80,6 +80,10 @@ export class GetLauncherUpdateStatusRequest implements HiCTAPIRequest {
   readonly requestPath = "/update/status";
 }
 
+export type LayerPipelineOutput =
+  | { mode: "STANDARD"; chain?: string[] }
+  | { mode: "CUSTOM"; expression: Record<string, unknown> };
+
 export type LayerHalf = "FULL" | "UPPER" | "LOWER";
 export type LayerComparisonMode = "LOG_RATIO" | "DIFFERENCE";
 

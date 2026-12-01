@@ -1,18 +1,26 @@
 <template>
   <div class="layer-settings">
-    <div class="hict-layer-settings-head">
+    <div v-if="!stage" class="hict-layer-settings-head">
       <span class="sw" :style="{ background: layerSwatch(layer) }"></span>
       <span>Settings for</span><b :title="layer.displayName">{{ layer.displayName }}</b>
       <span class="ms-auto">{{ layerKind(layer) }}</span>
     </div>
     <template v-if="stack.usesRegisteredRenderer">
-      <div class="d-flex justify-content-between align-items-center gap-2">
+      <div v-if="!stage" class="d-flex justify-content-between align-items-center gap-2">
         <strong>Shown</strong>
         <div class="hict-place" role="group" aria-label="Shown">
           <button v-for="half in layerHalves" :key="half.id" type="button" :aria-pressed="layer.half === half.id"
             :class="{ on: layer.half === half.id }" @click="placement(half.id)">{{ half.short }}</button>
         </div>
       </div>
+      <div v-if="custom && !stage" class="custom-pipeline-notice">
+        <button type="button" class="btn btn-sm btn-link p-0" @click="stack.openLayerPipeline()">
+          Custom pipeline · Edit in Rendering pipeline…
+        </button>
+        <button type="button" class="btn btn-sm btn-outline-secondary" @click="resetPipeline">Reset to standard</button>
+      </div>
+      <fieldset class="layer-signal-settings" :disabled="custom" :inert="custom || undefined">
+      <template v-if="showRange">
       <div class="fw-semibold">{{ layer.kind === "MODDOTPLOT" ? "Identity range (%)" : "Color range" }}</div>
       <div class="threshold-grid">
         <label>Lower<input v-model.number="lower" aria-label="Lower signal threshold" type="number" step="any" class="form-control form-control-sm"
@@ -50,7 +58,9 @@
           </ViewportSignalHistogram>
         </template>
       </SignalRangeControl>
+      </template>
 
+      <template v-if="!stage || stage === 'Colours'">
       <label class="layer-field">Colours
         <select class="form-select form-select-sm" aria-label="Colours" :value="palette" @change="choosePalette">
           <option v-for="name in paletteNames" :key="name">{{ name }}</option>
@@ -62,23 +72,28 @@
         Transparent below Lower
         <input v-model="transparentBelow" type="checkbox" class="form-check-input" @change="updatedStops = true" />
       </label>
-      <label v-if="sequence" class="layer-field">
-        Region outlines <input v-model="showOutlines" class="form-check-input" type="checkbox" />
-      </label>
+      </template>
       <template v-if="layer.kind === 'HIC'">
-        <label class="layer-field">Normalization
+        <label v-if="!stage || stage === 'Normalization'" class="layer-field">Normalization
           <select v-model="weights" class="form-select form-select-sm">
             <option value="none">None</option><option value="file">Weights from file</option>
           </select>
         </label>
-        <label class="layer-field">Displayed signal
+        <label v-if="!stage || stage === 'Displayed signal'" class="layer-field">Displayed signal
           <select v-model="signalMode" class="form-select form-select-sm">
             <option value="OBSERVED">Observed</option><option value="EXPECTED">Expected</option>
             <option value="OBSERVED_OVER_EXPECTED">Observed / Expected</option>
           </select>
         </label>
       </template>
-      <AdvancedSection :dialog-id="`map-layer-${layer.kind.toLowerCase()}`"
+      <label v-if="stage === 'Normalization' && layer.kind === 'HIC'" class="layer-field">Log base
+        <input v-model.number="logBase" type="number" class="form-control form-control-sm" />
+      </label>
+      </fieldset>
+      <label v-if="sequence && !stage" class="layer-field">
+        Region outlines <input v-model="showOutlines" class="form-check-input" type="checkbox" />
+      </label>
+      <AdvancedSection v-if="!stage" :dialog-id="`map-layer-${layer.kind.toLowerCase()}`"
         :hint="layer.kind === 'HIC' ? 'opacity, blend mode, log base, slider limits' : 'opacity, blend mode, slider limits'">
         <label class="hict-opacity">
           <span>Opacity</span><input type="range" min="0" max="100" class="form-range" :value="percent"
@@ -90,18 +105,19 @@
             <option value="screen">Screen</option><option value="darken">Darken</option><option value="lighten">Lighten</option>
           </select>
         </label>
-        <label v-if="layer.kind === 'HIC'" class="layer-field">Log base
+        <label :disabled="custom" v-if="layer.kind === 'HIC'" class="layer-field">Log base
           <input v-model.number="logBase" type="number" class="form-control form-control-sm" />
         </label>
-        <div class="threshold-grid">
+        <fieldset class="threshold-grid" :disabled="custom">
           <label>Slider minimum<input v-model.number="sliderMin" type="number" step="any" class="form-control form-control-sm" /></label>
           <label>Slider maximum<input v-model.number="sliderMax" type="number" step="any" class="form-control form-control-sm" /></label>
-        </div>
+        </fieldset>
       </AdvancedSection>
+      <fieldset class="layer-signal-settings" :disabled="custom" :inert="custom || undefined">
       <button type="button" class="btn btn-primary btn-sm layer-apply" :disabled="!canApply || applying" @click="apply">
         {{ applying ? "Applying…" : "Apply" }}
       </button>
-      <div class="preset-actions">
+      <div v-if="!stage || stage === 'Colours'" class="preset-actions">
         <select class="form-select form-select-sm" aria-label="Visualization preset" @change="loadPreset">
           <option value="">Choose a preset…</option>
           <option v-for="preset in kindPresets" :key="preset.option_id" :value="preset.option_id">{{ preset.name }}</option>
@@ -115,6 +131,7 @@
         <button type="button" class="btn btn-sm btn-outline-primary" :disabled="!presetName.trim() || !options"
           @click="savePreset">Save</button>
       </div>
+      </fieldset>
     </template>
   </div>
 </template>
@@ -146,7 +163,8 @@ import SignalRangeControl from "./SignalRangeControl.vue";
 import ViewportSignalHistogram from "./ViewportSignalHistogram.vue";
 import { layerHalves, layerKind, layerSwatch } from "./layerLabels";
 
-const props = defineProps<{ layer: DataLayer; manager: ContactMapManager }>();
+const props = defineProps<{ layer: DataLayer; manager: ContactMapManager;
+  stage?: "Curve" | "Colours" | "Normalization" | "Displayed signal" }>();
 const stack = useLayersStore();
 const session = useSessionStore();
 const dotplots = useDotplotResultsStore();
@@ -176,10 +194,13 @@ const curveData = ref<number[]>();
 const curveMode = ref<CurveMode>();
 const percent = computed(() => Math.round(props.layer.opacity * 100));
 const options = computed(() => stack.visualization[props.layer.id]);
+const custom = computed(() => props.layer.pipelineMode === "CUSTOM");
+const showRange = computed(() => !props.stage || props.stage === "Curve" || props.stage === "Colours");
 const applying = ref(false);
 const presetName = ref("");
 const managePresets = ref(false);
-const kindPresets = computed(() => session.savedVisualizationPresets.filter(preset => preset.layerKind === props.layer.kind));
+const kindPresets = computed(() => session.savedVisualizationPresets.filter(
+  preset => preset.layerKind === props.layer.kind && preset.layerPipeline?.mode !== "CUSTOM"));
 const curve = computed(() => curveParts(curveData.value));
 const transfer = computed(() => prepareColorFraction(gamma.value, curveData.value, curveMode.value));
 const manualView = ref<HistogramRange>();
@@ -187,7 +208,7 @@ const nativeRange = ref<HistogramRange>();
 const appliedOptions = shallowRef<VisualizationOptions>();
 const colorSpan = computed(() => Number.isFinite(upper.value - lower.value) && upper.value > lower.value
   ? upper.value - lower.value : 1);
-const canApply = computed(() => !!options.value && Number.isFinite(lower.value) && Number.isFinite(upper.value)
+const canApply = computed(() => !custom.value && !!options.value && Number.isFinite(lower.value) && Number.isFinite(upper.value)
   && upper.value > lower.value && Number.isFinite(logBase.value) && logBase.value !== 1);
 
 function readOptions(value: VisualizationOptions, fromPreset = false) {
@@ -372,6 +393,11 @@ async function apply() {
   } catch (error) { reportFailure("Apply layer settings", error); }
   finally { applying.value = false; }
 }
+async function resetPipeline() {
+  try { await props.manager.viewAndLayersManager.setLayerPipelineOutput(props.layer.id, { mode: "STANDARD" }); }
+  catch (error) { reportFailure("Reset to standard", error); }
+}
+
 function savePreset() {
   const value = options.value;
   const name = presetName.value.trim();
@@ -379,7 +405,7 @@ function savePreset() {
   const values = session.savedVisualizationPresets;
   const option_id = Math.max(0, ...values.map(preset => preset.option_id)) + 1;
   session.setSavedVisualizationPresets([...values, { option_id, name, layerKind: props.layer.kind,
-    options: serializeVisualizationOptions(value) }]);
+    options: serializeVisualizationOptions(value), layerPipeline: { mode: "STANDARD" } }]);
   presetName.value = "";
 }
 function loadPreset(event: Event) {
@@ -411,6 +437,9 @@ function loadPreset(event: Event) {
 .scale-choice button { border: 0; border-radius: 4px; padding: 3px 6px; color: #475467; background: transparent; }
 .scale-choice button[aria-pressed="true"] { color: var(--hict-primary); background: white; font-weight: 600; }
 .layer-apply { width: 100%; min-height: 32px; }
+.layer-signal-settings { display: flex; flex-direction: column; gap: 9px; }
+.layer-signal-settings[disabled] { opacity: 0.65; }
+.custom-pipeline-notice { display: flex; align-items: start; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .preset-actions { display: flex; gap: 6px; min-width: 0; }
 .min-width { min-width:0; }
 </style>

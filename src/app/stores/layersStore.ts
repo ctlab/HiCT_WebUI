@@ -30,6 +30,7 @@ export const useLayersStore = defineStore("layersStore", () => {
   const selectedId = ref<string | null>(null);
   const enabled = ref(false);
   const legacyPipelineActive = ref(false);
+  const pipelineRequest = ref(0);
   // A saved two-source graph can combine both inputs in one color expression.
   const usesRegisteredRenderer = computed(() => enabled.value
     && !(legacyPipelineActive.value && layers.value.length === 2));
@@ -59,6 +60,10 @@ export const useLayersStore = defineStore("layersStore", () => {
     selectedId.value = null;
     firstNonAssemblyId.value = null;
     visualization.value = {};
+  }
+
+  function openLayerPipeline() {
+    pipelineRequest.value += 1;
   }
 
   function select(id: string | null) {
@@ -163,7 +168,7 @@ export const useLayersStore = defineStore("layersStore", () => {
     select(legacy.activeVisualizationSource === "SECONDARY" ? secondary.id : primary.id);
   }
 
-  return {
+  return { pipelineRequest, openLayerPipeline,
     layers, selectedId, selected, assembly, firstNonAssembly, enabled, legacyPipelineActive, usesRegisteredRenderer,
     visualization, legendVisible,
     reset, select, setSources, update, reorder, setVisualization, capture, restore,

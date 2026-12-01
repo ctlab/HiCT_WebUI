@@ -2536,6 +2536,17 @@ class HiCViewAndLayersManager {
     return options;
   }
 
+  public async setLayerPipelineOutput(
+    id: string,
+    output: import("../net/api/request").LayerPipelineOutput
+  ): Promise<Record<string, unknown>> {
+    const config = await this.mapManager.networkManager.requestManager.setRenderPipelineConfig({
+      layerOutput: { id, ...output },
+    });
+    await this.refreshRegisteredLayers();
+    return config;
+  }
+
   public async setLayerVisualization(id: string, options: VisualizationOptions): Promise<VisualizationOptions> {
     const request = new SetVisualizationOptionsRequest({ options });
     const applied = await this.mapManager.networkManager.requestManager.setVisualizationOptions(request, id);

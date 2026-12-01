@@ -1026,8 +1026,13 @@
     :map-manager="props.mapManager"
     @dismissed="trackManagerOpen = null"
   />
+  <LayerPipelineModal
+    v-if="renderingPipelineOpen && layerStack.usesRegisteredRenderer && props.mapManager"
+    :manager="props.mapManager"
+    @dismissed="renderingPipelineOpen = false"
+  />
   <RenderingPipelineModal
-    v-if="renderingPipelineOpen"
+    v-else-if="renderingPipelineOpen"
     :map-manager="props.mapManager"
     @dismissed="renderingPipelineOpen = false"
   />
@@ -1794,6 +1799,9 @@ const UniversalFileSelector = defineAsyncComponent(
   () => import("./UniversalFileSelector.vue")
 );
 const TrackManager = defineAsyncComponent(() => import("./TrackManager.vue"));
+const LayerPipelineModal = defineAsyncComponent(
+  () => import("@/app/ui/components/upper_ribbon/LayerPipelineModal.vue")
+);
 const RenderingPipelineModal = defineAsyncComponent(
   () => import("@/app/ui/components/upper_ribbon/RenderingPipelineModal.vue")
 );
@@ -2204,6 +2212,8 @@ function onGenerateDotplotClicked(): void {
 function onGenerateDotplotDismissed(): void {
   generatingDotplots.value = false;
 }
+
+watch(() => layerStack.pipelineRequest, onOpenRenderingPipeline);
 
 function onOpenRenderingPipeline() {
   renderingPipelineOpen.value = true;

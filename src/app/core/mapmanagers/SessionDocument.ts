@@ -281,6 +281,19 @@ export function validateSessionLibraries(
             "upperSignalBound"
           );
         if ("action" in item) action(item.action, `${path}.action`);
+        if ("layerPipeline" in item) {
+          const pathToOutput = `${path}.layerPipeline`;
+          const output = record(item.layerPipeline, pathToOutput);
+          choice(output.mode, `${pathToOutput}.mode`, ["STANDARD", "CUSTOM"]);
+          if (output.mode === "CUSTOM") {
+            parseRenderPipelinePreset({
+              enabled: true,
+              swapUpperLower: false,
+              upperExpression: output.expression,
+              lowerExpression: { type: "source", source: "PRIMARY" },
+            });
+          }
+        }
         if ("renderPipeline" in item)
           parseRenderPipelinePreset(item.renderPipeline);
       }

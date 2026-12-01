@@ -292,6 +292,7 @@ export type SourceLayerResponse = {
   compatibility?: SecondarySourceCompatibility;
   comparison?: { a: string; b: string; mode: LayerComparisonMode };
   resultSetId?: string;
+  pipelineMode?: "STANDARD" | "CUSTOM";
   error?: string;
 };
 

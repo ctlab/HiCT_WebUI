@@ -1,3 +1,4 @@
+import type { LayerPipelineOutput } from "@/app/core/net/api/request";
 import { defineStore } from "pinia";
 import { ref } from "vue";
 import type { RenderPipelinePreset } from "@/app/core/visualization/renderPipelinePreset";
@@ -28,6 +29,7 @@ export type VisualizationPresetAction =
 export interface SessionVisualizationPreset {
   option_id: number;
   layerKind?: "HIC" | "DOTPLOT" | "MODDOTPLOT" | "COMPARISON";
+  layerPipeline?: LayerPipelineOutput;
   options?: Record<string, unknown>;
   backgroundColor?: string;
   name: string;
