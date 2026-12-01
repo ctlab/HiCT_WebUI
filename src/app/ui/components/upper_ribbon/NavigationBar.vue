@@ -2218,10 +2218,15 @@ function onGenerateDotplotDismissed(): void {
 
 watch(() => layerStack.pipelineRequest, () => { renderingPipelineOpen.value = "layers"; });
 
-function onOpenRenderingPipeline() {
+async function onOpenRenderingPipeline() {
   const manager = props.mapManager;
   if (!manager) return;
   const requests = manager.networkManager.requestManager;
+  if (layerStack.layers.length === 1 && layerStack.layers[0].pipelineMode !== "CUSTOM"
+      && triangleEditorMap !== manager) {
+    await requests.getRenderPipelineConfig().catch(() => undefined);
+    if (props.mapManager !== manager || renderingPipelineOpen.value) return;
+  }
   const singleTriangleGraph = layerStack.layers.length === 1
     && layerStack.layers[0].pipelineMode !== "CUSTOM"
     && (triangleEditorMap === manager || requests.lastRenderPipelineConfig?.enabled === true);
