@@ -31,9 +31,10 @@ export const useLayersStore = defineStore("layersStore", () => {
   const enabled = ref(false);
   const legacyPipelineActive = ref(false);
   const pipelineRequest = ref(0);
-  // A saved two-source graph can combine both inputs in one color expression.
+  // Saved triangle graphs retain their shared colour controls on simple layouts.
   const usesRegisteredRenderer = computed(() => enabled.value
-    && !(legacyPipelineActive.value && layers.value.length === 2));
+    && !(legacyPipelineActive.value && layers.value.length <= 2
+      && layers.value.every(layer => layer.pipelineMode !== "CUSTOM")));
   const legendPreference = ref<boolean | null>(null);
   try {
     const saved = localStorage.getItem("hict.ui.layers.legend");

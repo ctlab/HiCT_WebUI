@@ -133,7 +133,7 @@ watch(activeOutput, output => {
 }, { immediate: true });
 onMounted(() => {
   dialog.value?.focus();
-  void props.manager.networkManager.requestManager.getRenderPipelineConfig().then(setConfig)
+  void props.manager.networkManager.requestManager.getRenderPipelineConfig(true).then(setConfig)
     .catch(error => reportFailure("Read layer pipeline", error));
 });
 

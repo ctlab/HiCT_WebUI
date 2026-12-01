@@ -1027,14 +1027,14 @@
     @dismissed="trackManagerOpen = null"
   />
   <LayerPipelineModal
-    v-if="renderingPipelineOpen && layerStack.usesRegisteredRenderer && props.mapManager"
+    v-if="renderingPipelineOpen === 'layers' && props.mapManager"
     :manager="props.mapManager"
-    @dismissed="renderingPipelineOpen = false"
+    @dismissed="renderingPipelineOpen = null"
   />
   <RenderingPipelineModal
     v-else-if="renderingPipelineOpen"
     :map-manager="props.mapManager"
-    @dismissed="renderingPipelineOpen = false"
+    @dismissed="renderingPipelineOpen = null"
   />
   <WorkerDiagnosticsModal
     v-if="workerDiagnosticsOpen"
@@ -1689,7 +1689,8 @@ const modDotPlotOpen = ref(false);
 const assemblyDotPlotOpen = ref(false);
 const coolerToConvert = ref<string | undefined>(undefined);
 const trackManagerOpen = ref<"tracks" | null>(null);
-const renderingPipelineOpen = ref(false);
+const renderingPipelineOpen = ref<"layers" | "triangles" | null>(null);
+let triangleEditorMap: typeof props.mapManager;
 const workerDiagnosticsOpen = ref(false);
 const serverStatisticsOpen = ref(false);
 const processedStorageOpen = ref(false);
@@ -2215,10 +2216,17 @@ function onGenerateDotplotDismissed(): void {
   generatingDotplots.value = false;
 }
 
-watch(() => layerStack.pipelineRequest, onOpenRenderingPipeline);
+watch(() => layerStack.pipelineRequest, () => { renderingPipelineOpen.value = "layers"; });
 
 function onOpenRenderingPipeline() {
-  renderingPipelineOpen.value = true;
+  const manager = props.mapManager;
+  if (!manager) return;
+  const requests = manager.networkManager.requestManager;
+  const singleTriangleGraph = layerStack.layers.length === 1
+    && layerStack.layers[0].pipelineMode !== "CUSTOM"
+    && (triangleEditorMap === manager || requests.lastRenderPipelineConfig?.enabled === true);
+  renderingPipelineOpen.value = layerStack.usesRegisteredRenderer && !singleTriangleGraph ? "layers" : "triangles";
+  triangleEditorMap = renderingPipelineOpen.value === "triangles" ? manager : undefined;
 }
 
 function onOpenWorkerDiagnostics() {

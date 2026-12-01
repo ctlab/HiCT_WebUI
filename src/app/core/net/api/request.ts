@@ -784,7 +784,11 @@ class SetNativeProcessingEnabledRequest implements HiCTAPIRequest {
 }
 
 class GetRenderPipelineRequest implements HiCTAPIRequest {
-  requestPath = "/render_pipeline/get";
+  public readonly requestPath: string;
+
+  public constructor(layers = false) {
+    this.requestPath = layers ? "/render_pipeline/get?layers=true" : "/render_pipeline/get";
+  }
 }
 
 class SetRenderPipelineRequest implements HiCTAPIRequest {

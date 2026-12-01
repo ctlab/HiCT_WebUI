@@ -611,7 +611,10 @@ async function refreshVisualizationSources(): Promise<void> {
   if (requestGeneration !== visualizationSourceGeneration || manager !== props.mapManager || manager.isDisposed) return;
   secondaryAttached.value = Boolean(status?.attached);
   pipelineTargets.value = targets;
-  stack.legacyPipelineActive = secondaryAttached.value && targets.some((target) => target.source === "SECONDARY");
+  const legacyEnabled = manager.networkManager.requestManager.lastRenderPipelineConfig?.enabled === true;
+  stack.legacyPipelineActive = secondaryAttached.value
+    ? targets.some(target => target.source === "SECONDARY")
+    : legacyEnabled;
   syncActiveTarget();
 }
 

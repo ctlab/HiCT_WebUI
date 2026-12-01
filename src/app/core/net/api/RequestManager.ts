@@ -1921,13 +1921,13 @@ class RequestManager {
       .then((json) => this.parseNativeProcessingStatus(json));
   }
 
-  public async getRenderPipelineConfig(): Promise<Record<string, unknown>> {
+  public async getRenderPipelineConfig(layers = false): Promise<Record<string, unknown>> {
     const revision = this.renderPipelineRevision;
     const session = this.workspaceVersion?.session;
-    const response = await this.sendRequest(new GetRenderPipelineRequest());
+    const response = await this.sendRequest(new GetRenderPipelineRequest(layers));
     const config = response.data as Record<string, unknown>;
     if (
-      revision === this.renderPipelineRevision &&
+      !layers && revision === this.renderPipelineRevision &&
       session === this.workspaceVersion?.session
     )
       this.lastRenderPipelineConfig = config;

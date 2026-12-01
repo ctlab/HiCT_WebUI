@@ -67,6 +67,8 @@ for (const method of ["loadPngTile", "loadBinarySignalTile"]) {
     Object.assign(source, {
       tileRequestEpoch: 0,
       activeTileRequests: new Set(),
+      tileMetadata: new WeakMap(),
+      tileFailure: new WeakMap(),
       figureTileContexts: new WeakMap(),
       layersManager: {
         tileActivity: new LayerTileActivity(),
@@ -110,6 +112,8 @@ for (const method of ["loadPngTile", "loadBinarySignalTile"]) {
       Object.assign(source, {
         tileRequestEpoch: 0,
         activeTileRequests: new Set(),
+        tileMetadata: new WeakMap(),
+        tileFailure: new WeakMap(),
         figureTileContexts: new WeakMap(),
         layersManager: {
           tileActivity: new LayerTileActivity(),
@@ -155,6 +159,7 @@ for (const method of ["loadPngTile", "loadBinarySignalTile"]) {
         "Do not cache a cancelled result"
       );
       assert.equal(source.activeTileRequests.size, 0);
+      if (method === "loadPngTile") assert.equal(source.tileFailure.get(tile), "cancelled");
     }
   }
 }
@@ -167,6 +172,8 @@ for (const stale of [false, true]) {
   Object.assign(source, {
     tileRequestEpoch: 0,
     activeTileRequests: new Set(),
+    tileMetadata: new WeakMap(),
+    tileFailure: new WeakMap(),
     figureTileContexts: new WeakMap([[tile, "captured-context"]]),
     layersManager: {
       tileActivity: new LayerTileActivity(),
