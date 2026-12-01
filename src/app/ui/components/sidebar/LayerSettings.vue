@@ -23,12 +23,24 @@
       <template v-if="showRange">
       <div class="fw-semibold">{{ layer.kind === "MODDOTPLOT" ? "Identity range (%)" : "Color range" }}</div>
       <div class="threshold-grid">
-        <label>Lower<input v-model.number="lower" aria-label="Lower signal threshold" type="number" step="any" class="form-control form-control-sm"
-          @keydown.enter="apply" /></label>
-        <label>Upper<input v-model.number="upper" aria-label="Upper signal threshold" type="number" step="any" class="form-control form-control-sm"
-          @keydown.enter="apply" /></label>
+        <label>
+          Lower
+          <span class="threshold-field-row">
+            <input v-model.number="lower" aria-label="Lower signal threshold" type="number" step="any"
+              class="form-control form-control-sm" @keydown.enter="apply" />
+            <span class="threshold-swatch" :style="{ background: stops[0].color.RGBA }" aria-hidden="true"></span>
+          </span>
+        </label>
+        <label>
+          Upper
+          <span class="threshold-field-row">
+            <input v-model.number="upper" aria-label="Upper signal threshold" type="number" step="any"
+              class="form-control form-control-sm" @keydown.enter="apply" />
+            <span class="threshold-swatch" :style="{ background: stops[stops.length - 1].color.RGBA }" aria-hidden="true"></span>
+          </span>
+        </label>
       </div>
-      <SignalRangeControl histogram-first
+      <SignalRangeControl
         :min="viewMin" :max="viewMax" :lower="position(lower)" :upper="position(upper)"
         :lower-text="formatSignal(lower)" :upper-text="formatSignal(upper)"
         :lower-color="stops[0].color.RGBA" :upper-color="stops[stops.length - 1].color.RGBA"
@@ -549,6 +561,9 @@ function loadPreset(event: Event) {
 .layer-normalization { display: flex; flex-direction: column; gap: 0.2rem; }
 .layer-normalization select { width: 100%; min-width: 0; }
 .threshold-grid { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 12px; }
+.threshold-field-row { display: flex; align-items: center; gap: 0.45rem; }
+.threshold-field-row input { min-width: 0; }
+.threshold-swatch { width: 14px; height: 14px; flex: 0 0 14px; border-radius: 3px; border: 1px solid #344054; }
 .slider-spacing { display: flex; align-items: center; gap: 7px; }
 .scale-choice { display: inline-flex; gap: 1px; border: 1px solid #d0d5dd; padding: 2px;
   background: #f2f4f7; border-radius: 6px; }
