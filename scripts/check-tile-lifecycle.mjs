@@ -30,16 +30,23 @@ class Request {
     this.listeners.abort();
   }
 }
+const transpile = (file) => ts.transpileModule(fs.readFileSync(file, "utf8"), {
+  compilerOptions: {
+    module: ts.ModuleKind.CommonJS,
+    target: ts.ScriptTarget.ES2020,
+    esModuleInterop: true,
+  },
+}).outputText;
+const activityModule = { exports: {} };
+const activityFile = new URL("../src/app/core/mapmanagers/LayerTileActivity.ts", import.meta.url);
+vm.runInNewContext(transpile(activityFile), {
+  module: activityModule, exports: activityModule.exports, performance,
+});
+const { LayerTileActivity } = activityModule.exports;
 const module = { exports: {} };
 const file = new URL("../src/app/core/VersionedXYZSource.ts", import.meta.url);
 vm.runInNewContext(
-  ts.transpileModule(fs.readFileSync(file, "utf8"), {
-    compilerOptions: {
-      module: ts.ModuleKind.CommonJS,
-      target: ts.ScriptTarget.ES2020,
-      esModuleInterop: true,
-    },
-  }).outputText,
+  transpile(file),
   {
     module,
     exports: module.exports,
@@ -48,6 +55,7 @@ vm.runInNewContext(
       if (name === "ol/TileState") return states;
       if (name === "ol/source/XYZ") return class {};
       if (name === "vue") return { unref: (x) => x };
+      if (name === "./mapmanagers/LayerTileActivity") return activityModule.exports;
       return {};
     },
   }
@@ -61,6 +69,7 @@ for (const method of ["loadPngTile", "loadBinarySignalTile"]) {
       activeTileRequests: new Set(),
       figureTileContexts: new WeakMap(),
       layersManager: {
+        tileActivity: new LayerTileActivity(),
         mapManager: { networkManager: { host: "http://localhost" } },
       },
       parseTileUrl: () => ({
@@ -103,6 +112,7 @@ for (const method of ["loadPngTile", "loadBinarySignalTile"]) {
         activeTileRequests: new Set(),
         figureTileContexts: new WeakMap(),
         layersManager: {
+          tileActivity: new LayerTileActivity(),
           mapManager: { networkManager: { host: "http://localhost" } },
         },
         parseTileUrl: () => ({
@@ -159,6 +169,7 @@ for (const stale of [false, true]) {
     activeTileRequests: new Set(),
     figureTileContexts: new WeakMap([[tile, "captured-context"]]),
     layersManager: {
+      tileActivity: new LayerTileActivity(),
       figureRenderCaptureId: stale ? "next-context" : "captured-context",
       figureRenderCaptureFailed: () => failures++,
     },
@@ -172,6 +183,7 @@ for (const stale of [false, true]) {
     "Only the active capture may fail on its tile error"
   );
   assert.equal(!!source.layersManager.figureRenderCaptureError, !stale);
+  assert.equal(source.layersManager.tileActivity.perSecond(source.sourceName).errors, 1);
 }
 console.log(
   "Captured tile failures reject the active figure and ignore obsolete contexts."

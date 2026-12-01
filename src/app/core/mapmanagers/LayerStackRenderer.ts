@@ -33,6 +33,7 @@ export class LayerStackRenderer {
     entry.layer.getSource()?.dispose();
     entry.layer.dispose();
     this.rendered.delete(id);
+    this.manager.tileActivity.remove(id);
   }
 
   public layerFor(id: string | undefined): StackTile | undefined {

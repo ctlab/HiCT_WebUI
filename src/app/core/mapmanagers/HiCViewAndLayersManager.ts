@@ -21,6 +21,7 @@ import { sequenceZoomResolution } from "../visualization/sequenceZoom";
  */
 
 import { unByKey } from "ol/Observable";
+import { LayerTileActivity } from "./LayerTileActivity";
 import { aggregateTileSignals } from "../visualization/tileSignalRange";
 import {
   ContactMapSelectionInteraction,
@@ -204,6 +205,7 @@ interface Track2DHolder {
 }
 
 class HiCViewAndLayersManager {
+  readonly tileActivity = new LayerTileActivity();
   /** Server-owned immutable rendering inputs for the current figure only. */
   public figureRenderCaptureId: string | undefined;
   public figureRenderCaptureError: Error | undefined;

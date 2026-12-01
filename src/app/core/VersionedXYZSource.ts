@@ -20,6 +20,7 @@
  */
 
 import { intersects } from "ol/extent";
+import { readLayerTileMetadata, type LayerTileMetadata } from "./mapmanagers/LayerTileActivity";
 import type { TileSignals } from "./visualization/tileSignalRange";
 import { ImageTile } from "ol";
 import TileState from "ol/TileState";
@@ -51,6 +52,7 @@ class VersionedXYZContactMapSource extends XYZ {
   private readonly figureTileContexts = new WeakMap<object, string>();
   private tileRequestEpoch = 0;
   private readonly activeTileRequests = new Set<XMLHttpRequest>();
+  private readonly tileMetadata = new WeakMap<ImageTile, LayerTileMetadata>();
   private pendingSignalRanges?: CurrentSignalRangeResponse;
   private signalRangeFrame?: number;
   private loadsPaused = false;
@@ -205,12 +207,18 @@ class VersionedXYZContactMapSource extends XYZ {
     }
   }
 
+  public metadataForTile(tile: ImageTile): LayerTileMetadata | undefined {
+    return this.tileMetadata.get(tile);
+  }
+
   private loadPngTile(
     tile: ImageTile,
     image: HTMLImageElement | HTMLVideoElement,
     src: string
   ): void {
     const xhr = new XMLHttpRequest();
+    const layerId = this.layerRequest?.id ?? this.sourceName;
+    const activity = this.layersManager.tileActivity;
     const requestEpoch = this.tileRequestEpoch;
     let settled = false;
     const settle = (callback: () => void): void => {
@@ -243,6 +251,9 @@ class VersionedXYZContactMapSource extends XYZ {
           (!(this.grid || this.sequenceScale) ||
             data.image.length <= this.maximumTileImageLength)
         ) {
+          activity.success(src);
+          const metadata = readLayerTileMetadata(xhr);
+          if (metadata) this.tileMetadata.set(tile, metadata);
           image.src = data.image;
           // ImageTile's load/decode listener marks it ready. Receiving JSON is
           // not image completion; rendercomplete must wait for decoded pixels.
@@ -252,6 +263,7 @@ class VersionedXYZContactMapSource extends XYZ {
             new CurrentSignalRangeResponseDTO(data.ranges).toEntity()
           );
         } else {
+          activity.failure(layerId, src);
           this.failFigureTile(tile);
           // @ts-expect-error If tile was loaded successfully at least once, last response is saved
           if (tile.lastResponse) {
@@ -265,6 +277,7 @@ class VersionedXYZContactMapSource extends XYZ {
     );
     xhr.addEventListener("error", () =>
       settle(() => {
+        activity.failure(layerId, src);
         this.failFigureTile(tile);
         // @ts-expect-error If tile was loaded successfully at least once, last response is saved
         if (tile.lastResponse) {
@@ -283,6 +296,7 @@ class VersionedXYZContactMapSource extends XYZ {
     );
     xhr.open("GET", src);
     this.activeTileRequests.add(xhr);
+    activity.start(layerId, src);
     xhr.send();
   }
 
