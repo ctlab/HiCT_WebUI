@@ -74,11 +74,15 @@ function tileResolutionRows(layers, desiredBp) {
     row.className = "hict-layer-resolution";
     row.dataset.layerId = layer.id;
     const swatch = document.createElement("span");
-    swatch.textContent = "■ ";
-    swatch.style.color = layerSwatch(layer);
+    Object.assign(swatch.style, {
+      display: "inline-block", width: "9px", height: "9px",
+      borderRadius: "2px", marginRight: "4px", background: layerSwatch(layer),
+    });
     swatch.setAttribute("aria-hidden", "true");
     const name = document.createElement("strong");
-    name.textContent = layer.displayName;
+    name.title = layer.displayName;
+    const characters = [...layer.displayName];
+    name.textContent = characters.length > 35 ? characters.slice(0, 34).join("") + "…" : layer.displayName;
     row.append(swatch, name);
     let details = state;
     if (sample) {
