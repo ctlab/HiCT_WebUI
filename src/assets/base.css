@@ -364,6 +364,69 @@ body.map-zoom-controls-hidden .ol-zoomslider {
   font-weight: 500;
 }
 
+.map-shell .hict-map-info-host {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  pointer-events: none;
+}
+.hict-map-info {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  max-width: min(48rem, calc(100% - 24px));
+  overflow-wrap: anywhere;
+  padding: 8px 10px;
+  background: rgba(255, 255, 255, 0.96);
+  border: 1px solid #d0d5dd;
+  border-radius: 12px;
+  color: #344054;
+  box-shadow: 0 2px 8px #17203325;
+}
+.hict-map-info:empty {
+  display: none;
+}
+.hict-map-info.bottom-left {
+  inset: auto auto 12px 12px;
+}
+#hic-contact-map:has(.hict-map-info:not(.bottom-left)) .hict-legend {
+  top: max(72px, calc(var(--hict-info-height, 0px) + 20px));
+}
+.hict-layer-resolutions {
+  display: grid;
+  gap: 4px;
+  font-size: var(--hict-text-sm);
+}
+.hict-layer-resolution {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 1px 8px;
+}
+.layer-resolution-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.layer-resolution-swatch {
+  width: 9px;
+  height: 9px;
+  flex: 0 0 9px;
+  border-radius: 2px;
+}
+.layer-resolution-name {
+  pointer-events: auto;
+}
+.layer-resolution-details {
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+.layer-resolution-size,
+.layer-resolution-time {
+  white-space: nowrap;
+}
+
 /* Use the same accent in file tables, selection checkboxes, and range sliders. */
 :root {
   --primary-color: var(--bs-primary, #0d6efd);

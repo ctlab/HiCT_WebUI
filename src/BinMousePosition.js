@@ -73,18 +73,27 @@ function tileResolutionRows(layers, desiredBp) {
     const row = document.createElement("div");
     row.className = "hict-layer-resolution";
     row.dataset.layerId = layer.id;
+    const label = document.createElement("span");
+    label.className = "layer-resolution-label";
     const swatch = document.createElement("span");
-    Object.assign(swatch.style, {
-      display: "inline-block", width: "9px", height: "9px",
-      borderRadius: "2px", marginRight: "4px", background: layerSwatch(layer),
-    });
+    swatch.className = "layer-resolution-swatch";
+    swatch.style.background = layerSwatch(layer);
     swatch.setAttribute("aria-hidden", "true");
     const name = document.createElement("strong");
+    name.className = "layer-resolution-name";
     name.title = layer.displayName;
     const characters = [...layer.displayName];
-    name.textContent = characters.length > 35 ? characters.slice(0, 34).join("") + "…" : layer.displayName;
-    row.append(swatch, name);
-    let details = state;
+    name.textContent = characters.length > 24 ? characters.slice(0, 23).join("") + "…" : layer.displayName;
+    label.append(swatch, name);
+    const details = document.createElement("span");
+    details.className = "layer-resolution-details";
+    const append = (className, text) => {
+      if (details.childElementCount) details.append(" · ");
+      const part = document.createElement("span");
+      part.className = className;
+      part.textContent = text;
+      details.append(part);
+    };
     if (sample) {
       const resolution = Math.round(sample.resolution);
       const native = sample.metadata?.nativeBp ?? nativeBp;
@@ -97,10 +106,12 @@ function tileResolutionRows(layers, desiredBp) {
           : resolution !== desiredBp
             ? `shown at ${formatLength(resolution)} (no ${formatLength(desiredBp)} data)`
             : "native";
-      details = `${formatLength(resolution)} tile, ${production} · ${state}`;
-      if (sample.metadata) details += ` · ${Math.round(sample.metadata.serverMs)} ms`;
+      append("layer-resolution-size", formatLength(resolution));
+      append("layer-resolution-path", production);
+      if (sample.metadata) append("layer-resolution-time", `${Math.round(sample.metadata.serverMs)} ms`);
     }
-    row.append(document.createTextNode(` — ${details}`));
+    if (!sample?.metadata || state !== "loaded") append("layer-resolution-state", state);
+    row.append(label, " ", details);
     rows.appendChild(row);
   }
   return rows.childElementCount ? rows.outerHTML : "";
@@ -114,29 +125,18 @@ function getOsdSettings() {
   }
 }
 
-function overlayStyle(position) {
-  const location =
-    position === "bottom-left"
-      ? "left: 12px; bottom: 12px;"
-      : "right: 12px; top: 12px;";
-  return [
-    "display: block",
-    "position: absolute",
-    location,
-    "max-width: min(48rem, calc(100vw - 3rem))",
-    "padding: 8px 10px",
-    "background: rgba(255, 255, 255, 0.96)",
-    "border: 1px solid #d0d5dd",
-    "border-radius: 12px",
-    "color: #344054",
-    "box-shadow: 0 2px 8px #17203325",
-    "pointer-events: none",
-  ].join("; ");
-}
-
 export default class BinMousePosition extends MousePosition {
   constructor(opt_options) {
     super(opt_options);
+    this.element.classList.add("hict-map-info-host");
+    this.readout = document.createElement("div");
+    this.readout.className = "hict-map-info";
+    this.element.append(this.readout);
+    this.readoutObserver = new ResizeObserver(() => {
+      this.getMap()?.getTargetElement()?.style.setProperty(
+        "--hict-info-height", `${this.readout.offsetHeight}px`
+      );
+    });
     this.moreFields = new URLSearchParams(window.location.search).get("dev") === "1";
     this.layerResolutionHTML = "";
     this.layerResolutionSampleTime = -Infinity;
@@ -175,12 +175,14 @@ export default class BinMousePosition extends MousePosition {
     this.stopLayerResolutionUpdates();
     this.stopSettingsWatch?.();
     this.stopSettingsWatch = null;
+    this.stopObservingReadout();
     super.setMap(map);
     this.refreshOnRender = false;
     if (!map) {
       this.pointerPixel = null;
       return;
     }
+    this.readoutObserver.observe(this.readout, { box: "border-box" });
     const settings = getOsdSettings();
     if (settings)
       this.stopSettingsWatch = watch(
@@ -209,9 +211,15 @@ export default class BinMousePosition extends MousePosition {
 
   disposeInternal() {
     this.stopLayerResolutionUpdates();
+    this.stopObservingReadout();
     this.stopSettingsWatch?.();
     this.stopSettingsWatch = null;
     super.disposeInternal();
+  }
+
+  stopObservingReadout() {
+    this.readoutObserver.disconnect();
+    this.getMap()?.getTargetElement()?.style.removeProperty("--hict-info-height");
   }
 
   visibleMatrixLayer(map, coordinate) {
@@ -304,11 +312,12 @@ export default class BinMousePosition extends MousePosition {
     if (!this.moreFields || !pixel || !osdSettings?.osdOverlayFields.layerResolutions ||
         !osdSettings.osdOverlayVisible) this.stopLayerResolutionUpdates();
     if (osdSettings && !osdSettings.osdOverlayVisible) {
-      if (this.renderedHTML_ !== "") this.element.innerHTML = "";
+      if (this.renderedHTML_ !== "") this.readout.innerHTML = "";
       this.renderedHTML_ = "";
       return;
     }
-    let html = this.placeholder_;
+    this.readout.classList.toggle("bottom-left", osdSettings?.osdOverlayPosition === "bottom-left");
+    let html = "";
     if (pixel && this.mapProjection_) {
       if (!this.transform_) {
         const projection = this.getProjection();
@@ -387,18 +396,6 @@ export default class BinMousePosition extends MousePosition {
                 ],
                 bpResolution
               );
-
-            this.element.style.position = "absolute";
-            this.element.style.inset = "0";
-            this.element.style.pointerEvents = "none";
-            html = `<div style="${overlayStyle(
-              osdSettings?.osdOverlayPosition
-            )}">`;
-
-            // html +=
-            //   "Center coordinate: " + map.getView().getCenter().map(Math.floor);
-            // html = html + "<";
-            // html = html + "br/>";
 
             if (fixed_coordinates) {
               appendLine(
@@ -554,16 +551,15 @@ export default class BinMousePosition extends MousePosition {
                 html +=
                   "<br/>" + extra.map((field) => osdLines[field]).join("<br/>");
             }
-            html += "</div>";
           } catch (error) {
             console.warn("Unable to update map mouse position overlay", error);
-            html = this.placeholder_;
+            html = "";
           }
         }
       }
     }
     if (html !== this.renderedHTML_) {
-      this.element.innerHTML = html;
+      this.readout.innerHTML = html;
       this.renderedHTML_ = html;
     }
   }
