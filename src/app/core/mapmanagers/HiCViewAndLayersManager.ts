@@ -2522,6 +2522,28 @@ class HiCViewAndLayersManager {
     return layer?.getVisible() ? layer.get("bpResolution") : undefined;
   }
 
+  public inspectLayersAt(coordinate: number[]) {
+    const stack = useLayersStore();
+    const viewResolution = this.view.getResolution();
+    if (viewResolution === undefined) return [];
+    return stack.layers.flatMap(layer => {
+      if (!layer.visible || layer.opacity <= 0) return [];
+      const legacyLayers = layer.assembly ? this.layersHolder.primaryHiCDataLayers
+        : layer.id === stack.firstNonAssembly?.id ? this.layersHolder.secondaryHiCDataLayers : [];
+      const renderedLayer = stack.usesRegisteredRenderer ? this.layerStack?.layerFor(layer.id)
+        : legacyLayers.find(item => item.getVisible() && item !== this.outgoingOverlay);
+      const nativeBp = Number(renderedLayer?.get("bpResolution"));
+      const source = renderedLayer?.getSource();
+      const tile = source instanceof VersionedXYZContactMapSource
+        ? source.readTileAt(coordinate, viewResolution) : undefined;
+      const sample = tile && { ...tile, resolution: tile.pixelResolution * this.coordinateBaseBp };
+      return [{
+        layer, nativeBp, sample, legacyProjection: renderedLayer?.get("projectionKey"),
+        state: layer.error ?? (renderedLayer?.getVisible() ? (sample?.state ?? "Outside tile grid") : "Outside view"),
+      }];
+    });
+  }
+
   public setBordersAndLabelsVisible(visible: boolean): void {
     this.showLayerBorders = visible;
     this.syncLayerVisibilityForCurrentResolution();

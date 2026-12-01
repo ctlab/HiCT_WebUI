@@ -259,7 +259,10 @@ export function parseRenderPipelinePreset(
     )
       invalid("Invalid editor layout.");
   }
-  return JSON.parse(JSON.stringify(value)) as RenderPipelinePreset;
+  const { enabled, swapUpperLower, upperExpression, lowerExpression, editorState } = value;
+  return JSON.parse(JSON.stringify({
+    enabled, swapUpperLower, upperExpression, lowerExpression, editorState,
+  })) as RenderPipelinePreset;
 }
 
 export const pipelineEditorStorageKey = (host: string): string =>

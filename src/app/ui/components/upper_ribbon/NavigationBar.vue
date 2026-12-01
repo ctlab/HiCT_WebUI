@@ -1204,6 +1204,7 @@
               <input
                 :id="`osd-field-${field}`"
                 v-model="osdOverlayFields[field]"
+                :disabled="field === 'layerResolutions' && uiSettingsStore.forceLayerResolutions"
                 class="form-check-input"
                 type="checkbox"
                 role="switch"
@@ -1926,6 +1927,7 @@ const osdFieldLabels: Record<string, string> = {
   resolution: "Resolution",
   source: "Showing data from",
   visibleResolutions: "Available resolutions",
+  layerResolutions: "Layer resolutions",
   pixels: "Matrix cell (display)",
   bins: "Matrix cell (stored)",
   basePairs: "Map position",

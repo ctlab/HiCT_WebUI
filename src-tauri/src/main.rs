@@ -490,6 +490,7 @@ fn main() {
                 webui_url.clone()
             };
             let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(initial_url))
+                .disable_drag_drop_handler()
                 .on_navigation(move |_| {
                     let previous = navigation_state.navigation_started("main");
                     let state = navigation_state.clone();

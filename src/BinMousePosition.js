@@ -32,6 +32,7 @@ import { inView } from "ol/layer/Layer";
 import { containsCoordinate } from "ol/extent";
 import { watch } from "vue";
 import { useUiSettingsStore } from "@/app/stores/uiSettingsStore";
+import { layerSwatch } from "@/app/ui/components/sidebar/layerLabels";
 
 import { formatBp, formatLength } from "./app/core/format/formatSignal";
 import {
@@ -62,6 +63,43 @@ function resolutionRows(sources) {
     rows.append(placement, name, resolution);
   }
   return rows.outerHTML;
+}
+
+function tileResolutionRows(layers, desiredBp) {
+  const rows = document.createElement("div");
+  rows.className = "hict-layer-resolutions";
+  rows.setAttribute("aria-label", "Layer resolutions");
+  for (const { layer, nativeBp, sample, legacyProjection, state } of layers) {
+    const row = document.createElement("div");
+    row.className = "hict-layer-resolution";
+    row.dataset.layerId = layer.id;
+    const swatch = document.createElement("span");
+    swatch.textContent = "■ ";
+    swatch.style.color = layerSwatch(layer);
+    swatch.setAttribute("aria-hidden", "true");
+    const name = document.createElement("strong");
+    name.textContent = layer.displayName;
+    row.append(swatch, name);
+    let details = state;
+    if (sample) {
+      const resolution = Math.round(sample.resolution);
+      const native = sample.metadata?.nativeBp ?? nativeBp;
+      const path = sample.metadata?.path;
+      const projected = path ? path === "projected" : !!legacyProjection;
+      const production = path === "sequence-bp" || resolution === 1 && native > 1
+        ? "base-pair grid"
+        : projected
+          ? `projected ×${Number((resolution / native).toPrecision(3))} from ${formatLength(native)}`
+          : resolution !== desiredBp
+            ? `shown at ${formatLength(resolution)} (no ${formatLength(desiredBp)} data)`
+            : "native";
+      details = `${formatLength(resolution)} tile, ${production} · ${state}`;
+      if (sample.metadata) details += ` · ${Math.round(sample.metadata.serverMs)} ms`;
+    }
+    row.append(document.createTextNode(` — ${details}`));
+    rows.appendChild(row);
+  }
+  return rows.childElementCount ? rows.outerHTML : "";
 }
 
 function getOsdSettings() {
@@ -95,7 +133,9 @@ function overlayStyle(position) {
 export default class BinMousePosition extends MousePosition {
   constructor(opt_options) {
     super(opt_options);
-    this.moreFields = false;
+    this.moreFields = new URLSearchParams(window.location.search).get("dev") === "1";
+    this.layerResolutionHTML = "";
+    this.layerResolutionSampleTime = -Infinity;
     this.element.addEventListener("click", (event) => {
       const button = event.target.closest(".hict-info-more");
       if (!button) return;
@@ -128,6 +168,7 @@ export default class BinMousePosition extends MousePosition {
   }
 
   setMap(map) {
+    this.stopLayerResolutionUpdates();
     this.stopSettingsWatch?.();
     this.stopSettingsWatch = null;
     super.setMap(map);
@@ -163,6 +204,7 @@ export default class BinMousePosition extends MousePosition {
   }
 
   disposeInternal() {
+    this.stopLayerResolutionUpdates();
     this.stopSettingsWatch?.();
     this.stopSettingsWatch = null;
     super.disposeInternal();
@@ -225,9 +267,38 @@ export default class BinMousePosition extends MousePosition {
     );
   }
 
+  stopLayerResolutionUpdates() {
+    window.clearTimeout(this.layerResolutionTimer);
+    this.layerResolutionTimer = undefined;
+    this.layerResolutionHTML = "";
+    this.layerResolutionSampleTime = -Infinity;
+  }
+
+  layerResolutionsAt(coordinate, desiredBp) {
+    if (!this.moreFields || !this.layersManager?.inspectLayersAt) return " ";
+    const now = performance.now();
+    const remaining = 100 - (now - this.layerResolutionSampleTime);
+    let waiting = remaining > 0;
+    if (!waiting) {
+      const layers = this.layersManager.inspectLayersAt(coordinate);
+      this.layerResolutionHTML = tileResolutionRows(layers, desiredBp);
+      this.layerResolutionSampleTime = now;
+      waiting = layers.some(({ state }) => state === "loading…");
+    }
+    if (waiting && this.layerResolutionTimer === undefined) {
+      this.layerResolutionTimer = window.setTimeout(() => {
+        this.layerResolutionTimer = undefined;
+        this.updateHTML_(this.pointerPixel);
+      }, remaining > 0 ? remaining : 100);
+    }
+    return this.layerResolutionHTML || " ";
+  }
+
   updateHTML_(pixel) {
     this.pointerPixel = pixel;
     const osdSettings = getOsdSettings();
+    if (!this.moreFields || !pixel || !osdSettings?.osdOverlayFields.layerResolutions ||
+        !osdSettings.osdOverlayVisible) this.stopLayerResolutionUpdates();
     if (osdSettings && !osdSettings.osdOverlayVisible) {
       if (this.renderedHTML_ !== "") this.element.innerHTML = "";
       this.renderedHTML_ = "";
@@ -449,6 +520,10 @@ export default class BinMousePosition extends MousePosition {
                     (scaffold2 ? "+" + scaffold2.inScaffoldBp : "n/a")
                 );
               }
+            }
+
+            if (fields.layerResolutions === true) {
+              osdLines.layerResolutions = this.layerResolutionsAt(mapCoordinate, bpResolution);
             }
 
             const orderedFields = [

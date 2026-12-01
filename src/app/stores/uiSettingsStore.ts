@@ -142,7 +142,9 @@ export const useUiSettingsStore = defineStore("uiSettings", () => {
     readStored("hict.ui.developerTools", false)
   );
   persistRef("hict.ui.developerTools", developerToolsEnabled);
-  const osdOverlayVisible = ref(readStored("hict.ui.osd.visible", false));
+  const forceLayerResolutions = typeof window !== "undefined" &&
+    new URLSearchParams(window.location.search).get("dev") === "1";
+  const osdOverlayVisible = ref(readStored("hict.ui.osd.visible", forceLayerResolutions));
   const osdOverlayPosition = ref<"top-right" | "bottom-left">(
     readStored("hict.ui.osd.position", "top-right")
   );
@@ -152,6 +154,7 @@ export const useUiSettingsStore = defineStore("uiSettings", () => {
       resolution: true,
       source: true,
       visibleResolutions: true,
+      layerResolutions: false,
       pixels: true,
       bins: true,
       basePairs: true,
@@ -167,6 +170,7 @@ export const useUiSettingsStore = defineStore("uiSettings", () => {
       "resolution",
       "source",
       "visibleResolutions",
+      "layerResolutions",
       "pixels",
       "bins",
       "basePairs",
@@ -176,6 +180,11 @@ export const useUiSettingsStore = defineStore("uiSettings", () => {
       "inScaffold",
     ])
   );
+
+  if (!osdOverlayFieldOrder.value.includes("layerResolutions")) {
+    osdOverlayFieldOrder.value.push("layerResolutions");
+  }
+  if (forceLayerResolutions) osdOverlayFields.value.layerResolutions = true;
 
   persistRef("hict.ui.fileSelectorMode", fileSelectorMode);
   persistRef("hict.ui.rulerCoordinateMode", rulerCoordinateMode);
@@ -207,6 +216,7 @@ export const useUiSettingsStore = defineStore("uiSettings", () => {
     inheritTrackBackgroundFromMap,
     trackBackgroundColor,
     developerToolsEnabled,
+    forceLayerResolutions,
     osdOverlayVisible,
     osdOverlayPosition,
     osdOverlayFields,

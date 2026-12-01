@@ -26,7 +26,7 @@
     </div>
     <div ref="list" class="hict-layer-list" role="listbox" tabindex="0"
       aria-label="Layer stack, top layer first" :style="{ maxHeight: `${height}px` }"
-      @keydown.delete="deleteFromList">
+      @keydown.delete="deleteFromList" @click.capture="guardDragClick">
       <div class="hict-layer group" role="presentation">
         <button class="eye" type="button" :aria-expanded="bordersExpanded" aria-label="Borders & labels"
           @click="emit('toggleBorders')"><i :class="`bi bi-chevron-${bordersExpanded ? 'down' : 'right'}`"></i></button>
@@ -46,14 +46,13 @@
         <button class="x" title="Cancel" @click="cancelOpening"><i class="bi bi-x-lg"></i></button>
       </div>
       <div v-for="(layer, index) of stack.layers" :key="layer.id" class="hict-layer"
-        role="option" :aria-selected="stack.selectedId === layer.id"
+        role="option" :data-layer-id="layer.id" :aria-selected="stack.selectedId === layer.id"
         :class="{ sel: stack.selectedId === layer.id, 'layer-hidden': !layer.visible, err: layer.error,
-          dragging: dragging === layer.id, 'drop-target': dropTarget === layer.id && dragging !== layer.id }"
+          dragging: dragging === layer.id, 'drop-before': dropTarget?.id === layer.id && !dropTarget.after,
+          'drop-after': dropTarget?.id === layer.id && dropTarget.after }"
         @click="select(layer.id)" @dblclick="properties(layer)"
-        @contextmenu.prevent="openActions(layer, $event)" @dragover.prevent="dropTarget = layer.id"
-        @drop.prevent="drop(layer.id)">
-        <i class="bi bi-grip-vertical grip" title="Drag to reorder" draggable="true"
-          @dragstart="startDrag(layer.id, $event)" @dragend="clearDrag"></i>
+        @contextmenu.prevent="openActions(layer, $event)" @pointerdown="startDrag(layer.id, $event)">
+        <i class="bi bi-grip-vertical grip" title="Drag to reorder"></i>
         <button class="eye" type="button" :class="{ off: !layer.visible }" :disabled="!!layer.error"
           :aria-label="`${layer.visible ? 'Hide' : 'Show'} ${layer.displayName}`"
           :title="`${layer.visible ? 'Hide' : 'Show'} ${layer.displayName} (Alt+${index + 1})`"
@@ -75,6 +74,10 @@
           <span v-if="layer.error">{{ layer.error }} <button class="details" @click.stop="properties(layer)">Details</button></span>
           <span v-else>{{ subline(layer) }}</span>
         </span>
+        <button class="gear" type="button" title="Layer settings…" :aria-label="`Settings for ${layer.displayName}`"
+          @click.stop="properties(layer)" @dblclick.stop>
+          <i class="bi bi-gear"></i>
+        </button>
         <button class="x" type="button" :disabled="layer.assembly"
           aria-label="Remove layer (the file is kept)"
           :title="layer.assembly ? assemblyTooltip : 'Remove layer (the file is kept)'" @click.stop="remove(layer)">
@@ -152,7 +155,11 @@ const convertFile = ref<string | null>(null);
 const opening = ref("");
 let openingToken = 0;
 const dragging = ref<string>();
-const dropTarget = ref<string>();
+const dropTarget = ref<{ id: string; after: boolean }>();
+let drag: { id: string; pointerId: number; row: HTMLElement; x: number; y: number;
+  pointerX: number; pointerY: number; ghost?: HTMLElement; frame?: number } | undefined;
+let suppressClick = false;
+let releaseClickFrame: number | undefined;
 const renaming = ref<string | null>(null);
 const renameInputs = ref<HTMLInputElement[]>([]);
 const newName = ref("");
@@ -290,24 +297,115 @@ function move(delta: number) {
   [ids[index], ids[target]] = [ids[target], ids[index]];
   stack.reorder(ids);
 }
-function startDrag(id: string, event: DragEvent) {
-  dragging.value = id;
-  if (event.dataTransfer) {
-    event.dataTransfer.effectAllowed = "move";
-    event.dataTransfer.setData("text/plain", id);
+function startDrag(id: string, event: PointerEvent) {
+  if (event.button !== 0 || !event.isPrimary || drag ||
+      (event.target as Element).closest("button, input, select, textarea, a, [contenteditable]")) return;
+  drag = {
+    id, pointerId: event.pointerId, row: event.currentTarget as HTMLElement,
+    x: event.clientX, y: event.clientY, pointerX: event.clientX, pointerY: event.clientY,
+  };
+}
+
+function moveDrag(event: PointerEvent) {
+  const session = drag;
+  if (!session || event.pointerId !== session.pointerId) return;
+  session.pointerX = event.clientX;
+  session.pointerY = event.clientY;
+  const dx = event.clientX - session.x, dy = event.clientY - session.y;
+  if (!session.ghost) {
+    if (Math.hypot(dx, dy) < 4) return;
+    const bounds = session.row.getBoundingClientRect();
+    const ghost = session.row.cloneNode(true) as HTMLElement;
+    ghost.removeAttribute("role");
+    ghost.removeAttribute("data-layer-id");
+    ghost.setAttribute("aria-hidden", "true");
+    ghost.inert = true;
+    ghost.classList.add("drag-preview");
+    Object.assign(ghost.style, { left: `${bounds.left}px`, top: `${bounds.top}px`, width: `${bounds.width}px` });
+    document.body.append(ghost);
+    session.ghost = ghost;
+    session.row.setPointerCapture(event.pointerId);
+    dragging.value = session.id;
+    session.frame = requestAnimationFrame(scrollDrag);
   }
+  event.preventDefault();
+  session.ghost.style.transform = `translate(${dx}px, ${dy}px)`;
+  updateDropTarget();
 }
-function clearDrag() { dragging.value = undefined; dropTarget.value = undefined; }
-function drop(target: string) {
-  const id = dragging.value;
+
+function updateDropTarget() {
+  const container = list.value;
+  if (!drag || !container) return;
+  const { left, right, top, bottom } = container.getBoundingClientRect();
+  const { pointerX: x, pointerY: y } = drag;
+  if (x < left - 16 || x > right + 16 || y < top - 16 || y > bottom + 16) {
+    dropTarget.value = undefined;
+    return;
+  }
+  const rows = Array.from(container.querySelectorAll<HTMLElement>("[data-layer-id]"));
+  const next = rows.find(row => {
+    const bounds = row.getBoundingClientRect();
+    return y < bounds.top + bounds.height / 2;
+  });
+  const id = (next ?? rows.at(-1))?.dataset.layerId;
+  dropTarget.value = id ? { id, after: !next } : undefined;
+}
+
+function scrollDrag() {
+  const container = list.value;
+  const session = drag;
+  if (!container || !session?.ghost) return;
+  const { top, bottom } = container.getBoundingClientRect();
+  const y = session.pointerY;
+  if (dropTarget.value) {
+    const edge = 28;
+    if (y < top + edge) container.scrollTop -= Math.min(12, (top + edge - y) / 2);
+    if (y > bottom - edge) container.scrollTop += Math.min(12, (y - bottom + edge) / 2);
+    updateDropTarget();
+  }
+  session.frame = requestAnimationFrame(scrollDrag);
+}
+
+function finishDrag(event: PointerEvent) {
+  const session = drag;
+  if (!session || event.pointerId !== session.pointerId) return;
+  if (event.type === "pointerup" && session.ghost) {
+    updateDropTarget();
+    const target = dropTarget.value;
+    if (target && target.id !== session.id) {
+      const ids = stack.layers.map(layer => layer.id).filter(id => id !== session.id);
+      const index = ids.indexOf(target.id);
+      if (index !== -1) {
+        ids.splice(index + Number(target.after), 0, session.id);
+        stack.reorder(ids);
+      }
+    }
+  }
   clearDrag();
-  if (!id || id === target) return;
-  const ids = stack.layers.map(layer => layer.id);
-  const index = ids.indexOf(target);
-  ids.splice(ids.indexOf(id), 1);
-  ids.splice(index, 0, id);
-  stack.reorder(ids);
 }
+
+function clearDrag() {
+  const session = drag;
+  if (!session) return;
+  drag = undefined;
+  if (session.frame !== undefined) cancelAnimationFrame(session.frame);
+  if (session.ghost) {
+    session.ghost.remove();
+    suppressClick = true;
+    if (releaseClickFrame !== undefined) cancelAnimationFrame(releaseClickFrame);
+    releaseClickFrame = requestAnimationFrame(() => { suppressClick = false; releaseClickFrame = undefined; });
+  }
+  if (session.row.hasPointerCapture(session.pointerId)) session.row.releasePointerCapture(session.pointerId);
+  dragging.value = undefined;
+  dropTarget.value = undefined;
+}
+
+function guardDragClick(event: MouseEvent) {
+  if (!suppressClick) return;
+  event.preventDefault();
+  event.stopPropagation();
+}
+
 function openActions(layer: DataLayer, event: MouseEvent) {
   stack.select(layer.id);
   contextActions.value = { x: Math.min(event.clientX, window.innerWidth - 215), y: Math.min(event.clientY, window.innerHeight - 200) };
@@ -417,6 +515,13 @@ function startResize(event: PointerEvent) {
   element.addEventListener("pointermove", move);
   element.addEventListener("lostpointercapture", end, { once: true });
 }
+function cancelDrag(event: KeyboardEvent) {
+  if (event.key !== "Escape" || !drag?.ghost) return;
+  event.preventDefault();
+  event.stopPropagation();
+  clearDrag();
+}
+
 function keyboard(event: KeyboardEvent) {
   const target = event.target as HTMLElement;
   if (!event.altKey || target?.matches("input,textarea,select,[contenteditable]")) return;
@@ -449,14 +554,28 @@ function addFromFileMenu(event: Event) {
   else if (action) addResult(action);
 }
 onMounted(() => {
+  window.addEventListener("keydown", cancelDrag, true);
   window.addEventListener("keydown", keyboard);
   window.addEventListener("hict:file-add-layer", addFromFileMenu);
   window.addEventListener("pointerdown", outside);
+  window.addEventListener("pointermove", moveDrag, { passive: false });
+  for (const event of ["pointerup", "pointercancel", "lostpointercapture"] as const) {
+    window.addEventListener(event, finishDrag);
+  }
+  window.addEventListener("blur", clearDrag);
 });
 onUnmounted(() => {
+  window.removeEventListener("keydown", cancelDrag, true);
   window.removeEventListener("keydown", keyboard);
   window.removeEventListener("hict:file-add-layer", addFromFileMenu);
   window.removeEventListener("pointerdown", outside);
+  window.removeEventListener("pointermove", moveDrag);
+  for (const event of ["pointerup", "pointercancel", "lostpointercapture"] as const) {
+    window.removeEventListener(event, finishDrag);
+  }
+  window.removeEventListener("blur", clearDrag);
+  clearDrag();
+  if (releaseClickFrame !== undefined) cancelAnimationFrame(releaseClickFrame);
 });
 </script>
 
@@ -468,6 +587,12 @@ onUnmounted(() => {
 .hict-layers-head .add{margin-left:auto;border:1px solid var(--hict-primary);color:var(--hict-primary);background:#fff;border-radius:6px;font-size:12.5px;padding:2px 9px;display:inline-flex;gap:4px;align-items:center}
 .hict-layer-list{display:flex;flex-direction:column;max-height:236px;overflow:auto;padding:0 6px}
 .hict-layer{display:grid;grid-template-columns:14px 24px 30px 1fr 22px;align-items:center;gap:6px;height:44px;padding:0 6px;border-radius:6px;border:1px solid transparent;font-size:13px;color:#1d2939}
+.hict-layer[data-layer-id], .hict-layer.drag-preview {
+  position: relative;
+  grid-template-columns: 14px 24px 30px minmax(0, 1fr) 24px 22px;
+  touch-action: none;
+  user-select: none;
+}
 .hict-layer + .hict-layer{margin-top:2px}
 .hict-layer .grip{color:#98a2b3;font-size:12px;cursor:grab}
 .hict-layer .eye{border:0;background:none;color:#344054;font-size:15px;padding:0;width:24px;height:24px;border-radius:4px}
@@ -495,8 +620,22 @@ onUnmounted(() => {
 .hict-layer { flex: 0 0 44px; cursor: pointer; }
 .hict-layer .thumb.group-thumb { display:grid; place-items:center; color:#475467; }
 .hict-layer.err .nm span { color: #b42318; }
-.hict-layer.dragging { opacity: .65; }
-.hict-layer.drop-target { border-top-color: var(--hict-primary); }
+.hict-layer .gear {
+  border: 0; background: none; color: var(--hict-text-muted, #667085);
+  width: 24px; height: 24px; border-radius: 4px; padding: 0;
+}
+.hict-layer .gear:hover, .hict-layer .gear:focus-visible { color: var(--hict-primary); }
+.hict-layer.dragging { opacity: .25; }
+.hict-layer.drag-preview {
+  position: fixed; z-index: 1060; opacity: .65; pointer-events: none;
+  background: var(--hict-primary-soft); border-color: var(--hict-primary);
+}
+.drop-before::before, .drop-after::after {
+  content: ""; position: absolute; left: 0; right: 0; height: 2px;
+  z-index: 1; background: var(--hict-primary); pointer-events: none;
+}
+.drop-before::before { top: -1px; }
+.drop-after::after { bottom: -1px; }
 .resize-layers { height: 5px; min-height:5px; cursor: row-resize; touch-action: none; }
 .resize-layers:hover { background: #d0d5dd; }
 .layer-performance { padding: 3px 12px; font-size: 12px; }

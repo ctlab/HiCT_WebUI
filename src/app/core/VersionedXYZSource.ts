@@ -19,7 +19,9 @@
  CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
  */
 
-import { intersects } from "ol/extent";
+import type { Coordinate } from "ol/coordinate";
+import { containsCoordinate, intersects } from "ol/extent";
+import { getKeyZXY } from "ol/tilecoord";
 import { readLayerTileMetadata, type LayerTileMetadata } from "./mapmanagers/LayerTileActivity";
 import type { TileSignals } from "./visualization/tileSignalRange";
 import { ImageTile } from "ol";
@@ -57,6 +59,7 @@ class VersionedXYZContactMapSource extends XYZ {
   private tileRequestEpoch = 0;
   private readonly activeTileRequests = new Set<XMLHttpRequest>();
   private readonly tileMetadata = new WeakMap<ImageTile, LayerTileMetadata>();
+  private readonly tileFailure = new WeakMap<ImageTile, string>();
   private pendingSignalRanges?: CurrentSignalRangeResponse;
   private signalRangeFrame?: number;
   private loadsPaused = false;
@@ -218,12 +221,32 @@ class VersionedXYZContactMapSource extends XYZ {
     return this.tileMetadata.get(tile);
   }
 
+  public readTileAt(coordinate: Coordinate, viewResolution: number) {
+    const grid = this.getTileGrid();
+    const extent = grid?.getExtent();
+    if (!grid || (extent && !containsCoordinate(extent, coordinate))) return undefined;
+    const z = grid.getZForResolution(viewResolution);
+    const [level, x, y] = grid.getTileCoordForCoordAndZ(coordinate, z);
+    const tile = this.tileCache.peek(getKeyZXY(level, x, y)) as ImageTile | undefined;
+    const current = tile?.key === this.getKey() ? tile : undefined;
+    const state = current?.getState();
+    return {
+      pixelResolution: grid.getResolution(z),
+      metadata: current && this.metadataForTile(current),
+      state: (current && this.tileFailure.get(current)) ??
+        (state === TileState.LOADED ? "loaded"
+          : state === TileState.ERROR ? "Couldn’t decode tile"
+          : state === TileState.EMPTY ? "cancelled" : "loading…"),
+    };
+  }
+
   private loadPngTile(
     tile: ImageTile,
     image: HTMLImageElement | HTMLVideoElement,
     src: string
   ): void {
     const xhr = new XMLHttpRequest();
+    this.tileFailure.delete(tile);
     const layerId = this.layerRequest?.id ?? this.sourceName;
     const activity = this.layersManager.tileActivity;
     const requestEpoch = this.tileRequestEpoch;
@@ -243,10 +266,13 @@ class VersionedXYZContactMapSource extends XYZ {
     xhr.addEventListener("load", () =>
       settle(() => {
         const data = xhr.response;
+        const metadata = readLayerTileMetadata(xhr);
+        if (metadata) this.tileMetadata.set(tile, metadata);
         if (
           data?.cancelled === true ||
           xhr.getResponseHeader("x-hict-cancelled") === "true"
         ) {
+          this.tileFailure.set(tile, "cancelled");
           this.failFigureTile(tile);
           tile.setState(TileState.EMPTY);
           return;
@@ -259,8 +285,6 @@ class VersionedXYZContactMapSource extends XYZ {
             data.image.length <= this.maximumTileImageLength)
         ) {
           activity.success(src);
-          const metadata = readLayerTileMetadata(xhr);
-          if (metadata) this.tileMetadata.set(tile, metadata);
           image.src = data.image;
           // ImageTile's load/decode listener marks it ready. Receiving JSON is
           // not image completion; rendercomplete must wait for decoded pixels.
@@ -270,6 +294,10 @@ class VersionedXYZContactMapSource extends XYZ {
             new CurrentSignalRangeResponseDTO(data.ranges).toEntity()
           );
         } else {
+          const message = typeof data?.error === "string" ? data.error
+            : typeof data?.message === "string" ? data.message
+            : xhr.status >= 400 ? `Tile failed (HTTP ${xhr.status})` : "Couldn’t read tile";
+          this.tileFailure.set(tile, message);
           activity.failure(layerId, src);
           this.failFigureTile(tile);
           // @ts-expect-error If tile was loaded successfully at least once, last response is saved
@@ -284,6 +312,7 @@ class VersionedXYZContactMapSource extends XYZ {
     );
     xhr.addEventListener("error", () =>
       settle(() => {
+        this.tileFailure.set(tile, "Tile request failed");
         activity.failure(layerId, src);
         this.failFigureTile(tile);
         // @ts-expect-error If tile was loaded successfully at least once, last response is saved
@@ -297,6 +326,7 @@ class VersionedXYZContactMapSource extends XYZ {
     );
     xhr.addEventListener("abort", () =>
       settle(() => {
+        this.tileFailure.set(tile, "cancelled");
         this.failFigureTile(tile);
         tile.setState(TileState.EMPTY);
       })

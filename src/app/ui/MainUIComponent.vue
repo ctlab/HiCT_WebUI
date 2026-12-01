@@ -1082,9 +1082,10 @@ async function openFileWithOptions(
       });
       if (styles) newManager.viewAndLayersManager.applyTrackStylePreset(styles);
       if (pipeline?.enabled) {
-        const issues = pipelineTransferIssues(pipeline);
+        const { layerOutputs: _previousLayerOutputs, ...transferablePipeline } = pipeline;
+        const issues = pipelineTransferIssues(transferablePipeline);
         if (issues.length === 0) {
-          await networkManager.requestManager.setRenderPipelineConfig(pipeline);
+          await networkManager.requestManager.setRenderPipelineConfig(transferablePipeline);
         } else {
           toast.message(
             `Colors and thresholds retained. The custom pipeline needs ${issues.join(
