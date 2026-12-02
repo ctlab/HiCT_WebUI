@@ -38,6 +38,7 @@ export default class ContigDimensionHolder {
   private readonly nativeResolutions = new Set<number>();
   private readonly changeListeners = new Set<() => void>();
   private sourceDescriptors: ContigDescriptor[] = [];
+  private finestNativeBp = Infinity;
   private sequenceCoordinates = false;
   private nativeCoordinates?: ContigDimensionHolder;
   private sequencePreview?: ContigDimensionHolder;
@@ -67,10 +68,15 @@ export default class ContigDimensionHolder {
       sequence.useCoordinateLayout(native);
       sequence.contigDescriptors = markRaw(sequence.displayDescriptors(this.sourceDescriptors));
       if (sequence.contig_count) {
+        const offsets = new Array<number>(sequence.contig_count + 1);
+        offsets[0] = 0;
+        sequence.contigDescriptors.forEach((descriptor, index) => {
+          offsets[index + 1] = offsets[index] + (descriptor.contigLengthBins.get(1) ?? 0);
+        });
         if (!sequence.nativeResolutions.has(1)) sequence.resolutions.push(1);
         sequence.nativeResolutions.add(1);
-        sequence.prefix_sum_bins = markRaw(new Map(native.prefix_sum_bins).set(1, native.prefix_sum_bp));
-        sequence.prefix_sum_px = markRaw(new Map(native.prefix_sum_px).set(1, native.prefix_sum_bp));
+        sequence.prefix_sum_bins = markRaw(new Map(native.prefix_sum_bins).set(1, offsets));
+        sequence.prefix_sum_px = markRaw(new Map(native.prefix_sum_px).set(1, offsets));
       }
       this.sequencePreview = sequence;
     }
@@ -94,6 +100,7 @@ export default class ContigDimensionHolder {
   }
 
   private useCoordinateLayout(prepared: ContigDimensionHolder): void {
+    this.finestNativeBp = prepared.finestNativeBp;
     this.contigDescriptors = prepared.contigDescriptors;
     this.contig_count = prepared.contig_count;
     this.contigOrder = prepared.contigOrder;
@@ -107,15 +114,18 @@ export default class ContigDimensionHolder {
   }
 
   private displayDescriptors(source: ContigDescriptor[]): ContigDescriptor[] {
+    const finest = this.finestNativeBp;
     return source.map((descriptor) => {
       const bins = new Map(descriptor.contigLengthBins);
       const presence = new Map(descriptor.presenceAtResolution);
       const offsets = descriptor.contigBinOffsets
         ? new Map(descriptor.contigBinOffsets)
         : undefined;
+      const hidden = this.isHiddenOnNativeAxis(descriptor, finest);
+      if (hidden) for (const bp of bins.keys()) presence.set(bp, ContigHideType.AUTO_HIDDEN);
       if (this.sequenceCoordinates) {
-        bins.set(1, descriptor.contigLengthBp);
-        presence.set(1, ContigHideType.AUTO_SHOWN);
+        bins.set(1, hidden ? 0 : descriptor.contigLengthBp);
+        presence.set(1, hidden ? ContigHideType.AUTO_HIDDEN : ContigHideType.AUTO_SHOWN);
         offsets?.set(1, 0);
       }
       return {
@@ -125,6 +135,46 @@ export default class ContigDimensionHolder {
         contigBinOffsets: offsets,
       };
     });
+  }
+
+  private isHiddenOnNativeAxis(descriptor: ContigDescriptor, finest: number): boolean {
+    const presence = descriptor.presenceAtResolution.get(finest);
+    return (descriptor.contigLengthBins.get(finest) ?? 0) === 0
+      || presence === ContigHideType.AUTO_HIDDEN || presence === ContigHideType.FORCED_HIDDEN
+      || (presence === undefined && descriptor.contigLengthBp < finest);
+  }
+
+  public isHiddenContig(contigOrder: number): boolean {
+    const descriptor = this.sourceDescriptors[contigOrder];
+    return descriptor !== undefined && this.isHiddenOnNativeAxis(descriptor, this.finestNativeBp);
+  }
+
+  public getSequenceDisplayLength(): number {
+    return this.getSequenceCoordinates().prefix_sum_px.get(1)?.at(-1) ?? 0;
+  }
+
+  public hasVisibleSequence(startBp: number, endBp: number): boolean {
+    const display = this.getSequenceCoordinates();
+    return display.getFractionalPxOfBp(endBp, 1) > display.getFractionalPxOfBp(startBp, 1);
+  }
+
+  /** Real assembly ranges covered by a compact letter-grid viewport. */
+  public sequenceAssemblyRanges(start: number, end: number): { start: number; end: number }[] {
+    const display = this.getSequenceCoordinates();
+    const offsets = display.prefix_sum_px.get(1);
+    const ranges: { start: number; end: number }[] = [];
+    if (!offsets || end <= start || start >= (offsets.at(-1) ?? 0)) return ranges;
+    for (let i = display.getContigOrderByPx(Math.max(0, start), 1); i < display.contig_count && offsets[i] < end; i++) {
+      const first = Math.max(start, offsets[i]);
+      const last = Math.min(end, offsets[i + 1]);
+      if (last <= first) continue;
+      const startBp = display.prefix_sum_bp[i] + first - offsets[i];
+      const endBp = startBp + last - first;
+      const previous = ranges.at(-1);
+      if (previous?.end === startBp) previous.end = endBp;
+      else ranges.push({ start: startBp, end: endBp });
+    }
+    return ranges;
   }
 
   /** Called after every wholesale replacement of the contig snapshot (edits, undo, restore). */
@@ -141,6 +191,7 @@ export default class ContigDimensionHolder {
 
   public updateContigData(source: ContigDescriptor[]): void {
     this.sourceDescriptors = markRaw(source);
+    this.finestNativeBp = Math.min(...Array.from(source[0]?.contigLengthBins.keys() ?? []).filter(bp => bp > 0));
     this.sequencePreview = undefined;
     this.nativeCoordinates = this.sequenceCoordinates
       ? new ContigDimensionHolder(source)
@@ -229,7 +280,9 @@ export default class ContigDimensionHolder {
       (descriptor.contigLengthBp > 0
         ? Math.ceil(descriptor.contigLengthBp / resolution)
         : 0);
-    return lengthBins > 0 && descriptor.contigLengthBp >= resolution
+    const native = this.sourceDescriptors[this.contigOrder[descriptor.contigId]];
+    return (!native || !this.isHiddenOnNativeAxis(native, this.finestNativeBp))
+      && lengthBins > 0 && descriptor.contigLengthBp >= resolution
       ? ContigHideType.AUTO_SHOWN
       : ContigHideType.AUTO_HIDDEN;
   }

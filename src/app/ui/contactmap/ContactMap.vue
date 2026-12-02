@@ -122,6 +122,12 @@
     >
       <DotplotRegionOutlines v-if="props.mapManager" :key="managerKey" :map-manager="props.mapManager" />
     </div>
+    <div v-if="hiddenWarning && warningPosition" class="hidden-selection-warning" :style="warningPosition">
+      <span role="img" tabindex="0" :aria-label="hiddenWarning" class="hidden-selection-icon">
+        <i class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i>
+      </span>
+      <span class="hidden-selection-tip" aria-hidden="true">{{ hiddenWarning }}</span>
+    </div>
     <div
       class="zoom-slider-overlay"
       v-if="props.mapManager && customZoomSliderEnabled"
@@ -139,6 +145,8 @@ import { useBackgroundJobsUiStore } from "@/app/stores/backgroundJobsUiStore";
 import { SequenceAnalysisRequest } from "@/app/core/net/api/SequenceAnalysisRequest";
 import { extractErrorMessage } from "@/app/core/net/api/errorMessage";
 import { alignmentMarkers } from "@/app/core/visualization/alignmentMarkers";
+import { hiddenSelectionWarning } from "@/app/core/mapmanagers/hiddenSelection";
+import { unByKey } from "ol/Observable";
 import AssemblyContextMenu from "./AssemblyContextMenu.vue";
 import DotplotRegionOutlines from "./DotplotRegionOutlines.vue";
 import { useStyleStore } from "@/app/stores/styleStore";
@@ -177,6 +185,32 @@ const mapContainerStyle = computed(() => ({
 const props = defineProps<{
   mapManager?: ContactMapManager;
 }>();
+
+const warningBounds = computed(() => props.mapManager?.viewAndLayersManager.getRegionBounds());
+const hiddenWarning = computed(() => props.mapManager && warningBounds.value
+  ? hiddenSelectionWarning(props.mapManager.contigDimensionHolder, warningBounds.value) : "");
+const warningPosition = ref<{ left: string; top: string }>();
+watch(() => [props.mapManager, hiddenWarning.value, warningBounds.value] as const,
+  ([manager, warning, bounds], _, cleanup) => {
+    warningPosition.value = undefined;
+    if (!manager || !warning || !bounds) return;
+    const map = manager.getMap();
+    function position() {
+      if (!manager || !bounds) return;
+      const display = manager.viewAndLayersManager.currentViewState.resolutionDesciptor;
+      const coordinate = (bp: number) => manager.contigDimensionHolder.getFractionalPxOfBp(bp, display.bpResolution) * display.pixelResolution;
+      const pixel = map.getPixelFromCoordinate([coordinate(bounds.columnEnd), -coordinate(bounds.rowStart)]);
+      const size = map.getSize();
+      if (!size || !pixel?.every(Number.isFinite)) return;
+      const left = `${Math.max(12, Math.min(size[0] - 12, pixel[0]))}px`;
+      const top = `${Math.max(12, Math.min(size[1] - 12, pixel[1]))}px`;
+      if (left !== warningPosition.value?.left || top !== warningPosition.value?.top)
+        warningPosition.value = { left, top };
+    }
+    const listener = map.on("postrender", position);
+    position();
+    cleanup(() => unByKey(listener));
+  }, { immediate: true });
 
 function zoomFromKeyboard(event: KeyboardEvent): void {
   if (!props.mapManager || event.altKey || event.ctrlKey || event.metaKey) return;
@@ -245,6 +279,10 @@ const managerKey = computed(() => {
 </script>
 
 <style scoped>
+.hidden-selection-warning { position: absolute; z-index: 6; transform: translate(-50%, -50%); }
+.hidden-selection-icon { background: var(--bs-warning-bg-subtle); color: var(--bs-warning-text-emphasis); padding: 2px 5px; border-radius: 4px; }
+.hidden-selection-tip { display: none; position: absolute; right: 0; top: 100%; width: max-content; max-width: 260px; padding: .35rem .55rem; border-radius: 4px; color: var(--bs-body-color); background: var(--bs-body-bg); border: 1px solid var(--bs-border-color); }
+.hidden-selection-icon:hover + .hidden-selection-tip, .hidden-selection-icon:focus + .hidden-selection-tip { display: block; }
 .tl-hint {
   position: absolute;
   left: 48px;

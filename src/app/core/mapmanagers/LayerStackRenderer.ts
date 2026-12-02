@@ -206,7 +206,7 @@ export class LayerStackRenderer {
         ? selectProjectedPlotResolution(levels, resolution, nativePrimary.pixelResolution)
         : selectNearestResolution(levels, resolution);
       const size = sequence
-        ? (this.manager.mapManager.contigDimensionHolder.prefix_sum_bp.at(-1) ?? 0) / coordinateBaseBp
+        ? this.manager.mapManager.contigDimensionHolder.getSequenceDisplayLength() / coordinateBaseBp
         : projected || comparison || layerState.assembly
           ? primaryExtentSize : (set?.imageSizes[native.imageSizeIndex] ?? 0) * native.pixelResolution;
       const sampleFactor = projected ? projectedOverlaySampleFactor(nativePrimary, native, resolution) : 1;

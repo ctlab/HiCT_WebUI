@@ -50,8 +50,8 @@
           />
           <button
             id="global-search-button"
-            :disabled="!props.mapManager"
-            :title="props.mapManager ? undefined : 'Open a map to search'"
+            :disabled="!props.mapManager || searchResults[selectedIndex]?.hidden"
+            :title="searchResults[selectedIndex]?.hidden ? 'On a hidden contig' : props.mapManager ? undefined : 'Open a map to search'"
             class="btn btn-sm"
             type="button"
             @click="goToSelection"
@@ -81,6 +81,8 @@
             type="button"
             class="search-result"
             :class="{ active: idx === selectedIndex }"
+            :aria-disabled="item.hidden || undefined"
+            :title="item.hidden ? 'On a hidden contig' : undefined"
             @mousedown.prevent="selectResult(idx)"
           >
             <span class="search-type">{{ item.type }}</span>
@@ -88,6 +90,7 @@
             <span class="search-original" v-if="item.originalName">
               ({{ item.originalName }})
             </span>
+            <span class="search-original" v-if="item.hidden">On a hidden contig</span>
           </button>
         </div>
       </div>
@@ -362,6 +365,7 @@ const searchResults = ref<
     featureEndBp?: number;
     featureType?: string;
     strand?: string;
+    hidden?: boolean;
   }[]
 >([]);
 const selectedIndex = ref(0);
@@ -682,13 +686,13 @@ function buildSearchResults(): void {
     selectedIndex.value = 0;
     return;
   }
-  const contigs =
-    props.mapManager.getContigDimensionHolder().contigDescriptors ?? [];
+  const holder = props.mapManager.getContigDimensionHolder();
+  const contigs = holder.contigDescriptors;
   const scaffolds = Array.from(
     props.mapManager.scaffoldHolder.scaffoldTable.values()
   );
   const results: typeof searchResults.value = [];
-  for (const ctg of contigs) {
+  for (const [order, ctg] of contigs.entries()) {
     const name = ctg.contigName ?? "";
     const original = ctg.contigOriginalName ?? "";
     if (
@@ -701,6 +705,7 @@ function buildSearchResults(): void {
         id: ctg.contigId,
         name,
         originalName: original !== name ? original : undefined,
+        hidden: holder.isHiddenContig(order),
       });
     }
   }
@@ -717,6 +722,7 @@ function buildSearchResults(): void {
         id: sc.scaffoldId,
         name,
         originalName: original !== name ? original : undefined,
+        hidden: !!sc.scaffoldBordersBP && !holder.hasVisibleSequence(sc.scaffoldBordersBP.startBP, sc.scaffoldBordersBP.endBP),
       });
     }
   }
@@ -735,6 +741,7 @@ function buildSearchResults(): void {
       featureEndBp: feature.endBp,
       featureType: feature.featureType ?? undefined,
       strand: feature.strand ?? undefined,
+      hidden: !holder.hasVisibleSequence(feature.startBp, feature.endBp),
     });
   }
   searchResults.value = results.slice(0, 50);
@@ -765,18 +772,18 @@ function onSearchInput(): void {
 function selectResult(idx: number): void {
   selectedIndex.value = idx;
   const item = searchResults.value[idx];
-  if (item) {
+  if (item && !item.hidden) {
     searchQuery.value = item.name;
     goToSelection();
   }
 }
 
 function goToSelection(): void {
-  searchOpen.value = false;
   if (!props.mapManager) return;
   const item =
     searchResults.value[selectedIndex.value] ?? searchResults.value[0];
-  if (!item) return;
+  if (!item || item.hidden) return;
+  searchOpen.value = false;
   if (item.type === "Contig") {
     const contig =
       props.mapManager
@@ -893,7 +900,8 @@ function appendRemoteSearchResults(
     endBp: number;
   }[]
 ): void {
-  if (remote.length === 0) {
+  const holder = props.mapManager?.getContigDimensionHolder();
+  if (!holder || remote.length === 0) {
     return;
   }
   const merged = [...searchResults.value];
@@ -916,6 +924,7 @@ function appendRemoteSearchResults(
       featureEndBp: feature.endBp,
       featureType: feature.featureType ?? undefined,
       strand: feature.strand ?? undefined,
+      hidden: !holder.hasVisibleSequence(feature.startBp, feature.endBp),
     });
   }
   searchResults.value = merged.slice(0, 120);

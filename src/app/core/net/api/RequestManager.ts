@@ -246,7 +246,7 @@ export type AlignmentDetailResponse = {
   status: "submitted" | "running" | "finished" | "failed" | "cancelled";
   error?: string;
   result?: {
-    coordinateSystem: "ASSEMBLY_BP" | "PADDED_SEQUENCE";
+    coordinateSystem: "ASSEMBLY_BP" | "PADDED_SEQUENCE" | "VISIBLE_BP";
     segments: AlignmentDetailSegment[];
     alignmentCount: number;
     method?: string;
@@ -1715,6 +1715,7 @@ class RequestManager {
         end: endPx,
         widthPx,
         bpResolution: layers.getNativeResolutionDescriptor().bpResolution,
+        sequenceScale: true,
       });
     return this.sendRequest(
       new QueryTracks1DRequest({
@@ -1736,12 +1737,13 @@ class RequestManager {
       end: number;
       widthPx: number;
       bpResolution: number;
+      sequenceScale?: boolean;
     },
     signal?: AbortSignal
   ): Promise<TrackQueryResponse> {
     const layers = this.networkManager.mapManager?.viewAndLayersManager;
     if (
-      layers?.isSequenceScale &&
+      options.sequenceScale && layers?.isSequenceScale &&
       options.bpResolution === 1 &&
       options.unit !== "BINS"
     )
@@ -1767,7 +1769,7 @@ class RequestManager {
       bpResolution: options.bpResolution,
     };
     if (
-      layers?.isSequenceScale &&
+      options.sequenceScale && layers?.isSequenceScale &&
       options.unit === "BP" &&
       this.sourceCapabilities.PRIMARY?.sequenceScaleTracks === true
     )

@@ -158,7 +158,7 @@ assert.equal(
   "look-ahead must not mutate the displayed grid"
 );
 assert.equal(dimensions.prefix_sum_px.get(1).at(-1), 16);
-assert.equal(preview.prefix_sum_px.get(1).at(-1), 17);
+assert.equal(preview.prefix_sum_px.get(1).at(-1), 16);
 dimensions.setSequenceCoordinates(true);
 assert.equal(dimensions.prefix_sum_px, preparedSequencePixels);
 assert.equal(dimensions.getNativeCoordinates().prefix_sum_px, preparedNativePixels);
@@ -168,15 +168,15 @@ assert.equal(
   "ruler and track references must stay attached to the same holder"
 );
 assert.equal(changes, 1);
-assert.deepEqual([...dimensions.prefix_sum_px.get(1)], [0, 1, 5, 17]);
+assert.deepEqual([...dimensions.prefix_sum_px.get(1)], [0, 0, 4, 16]);
 assert.deepEqual(
   [...dimensions.getNativeCoordinates().prefix_sum_px.get(4)],
-  [0, 1, 3, 7]
+  [0, 0, 2, 6]
 );
 assert.equal(dimensions.getNativeCoordinates().prefix_sum_px.get(1).at(-1), 16);
-for (let bp = 0; bp <= 17; bp += 0.125) {
-  assert.equal(dimensions.getFractionalPxOfBp(bp, 1), bp);
-  assert.equal(dimensions.getFractionalBpOfPx(bp, 1), bp);
+for (let bp = 1; bp <= 17; bp += 0.125) {
+  assert.equal(dimensions.getFractionalPxOfBp(bp, 1), bp - 1);
+  assert.equal(dimensions.getFractionalBpOfPx(bp - 1, 1), bp);
 }
 dimensions.ensureResolution(2);
 assert.equal(
@@ -189,7 +189,7 @@ const reordered = [...pieces]
   .map((piece) => ({ ...piece, direction: 0 }));
 dimensions.updateContigData(reordered);
 assert.equal(changes, 2);
-assert.deepEqual([...dimensions.prefix_sum_px.get(1)], [0, 12, 16, 17]);
+assert.deepEqual([...dimensions.prefix_sum_px.get(1)], [0, 12, 16, 16]);
 assert.equal(
   dimensions.getNativeCoordinates().contigDescriptors[0].contigId,
   2
@@ -222,6 +222,19 @@ assert.equal(huge.getNativeCoordinates().resolutions.includes(1), false);
 console.log(
   "Sequence coordinates: clipped widths, stable listeners, stored 1 bp conflicts, immutable native snapshots and long offsets pass."
 );
+const zeroBinMove = new Holder([10000, 22313, 10007].map((length, i) => ({
+  ...contig(i, length),
+  contigLengthBins: new Map([[5000, i === 1 ? 0 : Math.ceil(length / 5000)]]),
+  presenceAtResolution: new Map([[5000, i === 1 ? 0 : 1]]),
+})));
+const offGrid = zeroBinMove.getSequenceCoordinates();
+const lhs = 2500, rhs = 10000 + 22313 + 2500;
+assert.equal((zeroBinMove.getFractionalPxOfBp(rhs, 5000) - zeroBinMove.getFractionalPxOfBp(lhs, 5000)) * 5000, 10000);
+assert.equal(offGrid.getFractionalPxOfBp(rhs, 1) - offGrid.getFractionalPxOfBp(lhs, 1), 10000);
+assert.equal(zeroBinMove.hasVisibleSequence(10000, 32313), false);
+assert.deepEqual(JSON.parse(JSON.stringify(zeroBinMove.sequenceAssemblyRanges(9998, 10002))), [
+  { start: 9998, end: 10000 }, { start: 32313, end: 32315 },
+]);
 
 const descriptors = hiddenContigDescriptors();
 const hidden = new Holder(descriptors);

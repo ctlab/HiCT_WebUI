@@ -151,6 +151,7 @@ export type AlignmentDetailOptions =
       columnStart: number;
       columnEnd: number;
       includeGaps?: boolean;
+      sequenceScale?: boolean;
     };
 
 export class AlignmentDetailRequest implements HiCTAPIRequest {

@@ -100,8 +100,9 @@ export class AlignmentDetailLayer {
       descriptor.bpResolution
     );
     const holder = manager.contigDimensionHolder;
+    const sequenceScale = descriptor.displayGrid === "SEQUENCE_BP";
     const bp = (coordinate: number, edge: "start" | "end" = "start") =>
-      holder.getFractionalBpOfPx(coordinate, descriptor.bpResolution, edge);
+      sequenceScale ? coordinate : holder.getFractionalBpOfPx(coordinate, descriptor.bpResolution, edge);
     const rowStart = Math.max(
       0,
       Math.floor(
@@ -159,7 +160,7 @@ export class AlignmentDetailLayer {
       try {
         // Let submission return its job ID even if navigation cancels meanwhile.
         // Aborting the HTTP response loses that ID and can orphan queued work.
-        let response = await api.queryAlignmentDetail(windows);
+        let response = await api.queryAlignmentDetail({ ...windows, sequenceScale });
         if (
           generation !== this.generation ||
           controller.signal.aborted ||
@@ -204,6 +205,7 @@ export class AlignmentDetailLayer {
           return;
         }
         this.segments = response.result.segments;
+        this.visibleCoordinates = response.result.coordinateSystem === "VISIBLE_BP";
         this.displaySegments();
         if (response.result.alignmentCount === 0) {
           this.state.message.value =
@@ -241,18 +243,17 @@ export class AlignmentDetailLayer {
       : "No alignment meets the minimum length in these regions.";
   }
 
+  private visibleCoordinates = false;
+
   private project(segments: AlignmentDetailSegment[]): Feature[] {
     const holder = this.manager.contigDimensionHolder;
     const descriptor =
       this.manager.viewAndLayersManager.getActiveVectorResolutionDescriptor();
     const features: Feature[] = [];
     let vertices = 0;
-    const point = (column: number, row: number) => [
-      holder.getFractionalPxOfBp(column, descriptor.bpResolution) *
-        descriptor.pixelResolution,
-      -holder.getFractionalPxOfBp(row, descriptor.bpResolution) *
-        descriptor.pixelResolution,
-    ];
+    const coordinate = (bp: number) => (this.visibleCoordinates ? bp
+      : holder.getFractionalPxOfBp(bp, descriptor.bpResolution)) * descriptor.pixelResolution;
+    const point = (column: number, row: number) => [coordinate(column), -coordinate(row)];
     for (const segment of segments) {
       const { operation, reverse } = segment;
       const marker = alignmentMarker(operation, reverse);

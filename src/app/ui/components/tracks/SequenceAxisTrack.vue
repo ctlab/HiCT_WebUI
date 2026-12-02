@@ -410,7 +410,7 @@ type Region = Awaited<
   >
 >;
 let cached:
-  | { key: string; start: number; end: number; response: Region }
+  | { key: string; start: number; end: number; response: Region[] }
   | undefined;
 let renderedBoundaries: { screen: number; label: string }[] = [];
 let renderedBases: {
@@ -538,7 +538,7 @@ let inFlight:
       start: number;
       end: number;
       controller: AbortController;
-      promise: Promise<Region>;
+      promise: Promise<Region[]>;
     }
   | undefined;
 function abortInFlight() {
@@ -697,11 +697,14 @@ async function render(id: number, allowFetch = true) {
   const holder = manager.getContigDimensionHolder();
   const start = Math.floor(holder.getFractionalBpOfPx(first, resolution));
   const end = Math.ceil(holder.getFractionalBpOfPx(last, resolution, "end"));
+  const compact = descriptor.displayGrid === "SEQUENCE_BP";
+  const queryStart = compact ? Math.floor(first) : start;
+  const queryEnd = compact ? Math.ceil(last) : end;
   if (
     !Number.isFinite(start) ||
     !Number.isFinite(end) ||
     end <= start ||
-    end - start > 4096
+    queryEnd - queryStart > 4096
   ) {
     setVisible(false);
     return;
@@ -711,10 +714,11 @@ async function render(id: number, allowFetch = true) {
     api.history.applied,
     api.sequenceRevision,
     manager.getOptions().filename,
+    compact,
   ]);
   try {
     let response =
-      cached?.key === key && cached.start <= start && cached.end >= end
+      cached?.key === key && cached.start <= queryStart && cached.end >= queryEnd
         ? cached.response
         : undefined;
     const horizontal = props.axis === "horizontal";
@@ -734,24 +738,22 @@ async function render(id: number, allowFetch = true) {
         !(
           flight &&
           flight.key === key &&
-          flight.start <= start &&
-          flight.end >= end
+          flight.start <= queryStart &&
+          flight.end >= queryEnd
         )
       ) {
         flight?.controller.abort();
         const controller = new AbortController();
-        const extra = Math.min(512, Math.max(32, end - start));
-        const fetchStart = Math.max(0, start - extra);
+        const extra = Math.min(512, Math.max(32, queryEnd - queryStart));
+        const fetchStart = Math.max(0, queryStart - extra);
         const fetchEnd = Math.min(
-          holder.prefix_sum_bp[holder.prefix_sum_bp.length - 1],
-          end + extra
+          compact ? holder.getSequenceDisplayLength() : holder.prefix_sum_bp.at(-1) ?? 0,
+          queryEnd + extra
         );
-        const promise =
-          manager.networkManager.requestManager.querySequenceRegion(
-            fetchStart,
-            fetchEnd,
-            controller.signal
-          );
+        const ranges = compact ? holder.sequenceAssemblyRanges(fetchStart, fetchEnd)
+          : [{ start: fetchStart, end: fetchEnd }];
+        const promise = Promise.all(ranges.map(range =>
+          api.querySequenceRegion(range.start, range.end, controller.signal)));
         const started = {
           key,
           start: fetchStart,
@@ -768,7 +770,7 @@ async function render(id: number, allowFetch = true) {
       }
       const fetched = flight;
       response = await fetched.promise;
-      if (!response.linked) {
+      if (!response.length || response.some(region => !region.linked)) {
         if (id === generation) setVisible(false);
         return;
       }
@@ -778,7 +780,6 @@ async function render(id: number, allowFetch = true) {
     }
     if (id !== generation || manager.isDisposed) return;
     lastFailure = "";
-    const sequence = response.sequence ?? "";
     renderedBases = [];
     renderedBoundaries = [];
     target.dataset.startBp = String(start);
@@ -791,63 +792,66 @@ async function render(id: number, allowFetch = true) {
     context.font = LETTER_FONT;
     context.textAlign = "center";
     context.textBaseline = "middle";
-    const responseStart = response.startBp ?? cached?.start ?? start;
-    for (
-      let i = Math.max(0, start - responseStart);
-      i < Math.min(sequence.length, end - responseStart);
-      i++
-    ) {
-      const pixel =
-        holder.getFractionalPxOfBp(responseStart + i + 0.5, resolution) * scale;
-      const screen = map.getPixelFromCoordinate(
-        horizontal ? [pixel, 0] : [0, -pixel]
-      )[horizontal ? 0 : 1];
-      const base = sequence[i].toUpperCase();
-      const position = responseStart + i;
-      const segment = response.segments?.find(
-        (s) => s.start <= position && s.end > position
-      );
-      let label = `${base} · Current assembly: ${(
-        position + 1
-      ).toLocaleString()} bp`;
-      if (
-        segment &&
-        !segment.gap &&
-        segment.sourceStart !== null &&
-        segment.sourceEnd !== null
+    for (const region of response) {
+      const sequence = region.sequence ?? "";
+      const responseStart = region.startBp ?? start;
+      for (
+        let i = Math.max(0, start - responseStart);
+        i < Math.min(sequence.length, end - responseStart);
+        i++
       ) {
-        const original = segment.reversed
-          ? segment.sourceEnd - (position - segment.start)
-          : segment.sourceStart + (position - segment.start) + 1;
-        label += `\nOriginal FASTA: ${
-          segment.source
-        }:${original.toLocaleString()} (${
-          segment.reversed ? "−" : "+"
-        } strand)`;
-        label += `\nContig: ${segment.contig}\nScaffold: ${
-          segment.scaffold ?? "unplaced"
-        }`;
-      }
-      const complement = complementBase(base);
-      const reverseLabel = label.replace(
-        `${base} · Current assembly:`,
-        `${complement} · Reverse strand (−), complement of ${base} · Current assembly:`
-      );
-      renderedBases.push({
-        screen,
-        label: `${label}\nForward strand (+)`,
-        reverseLabel,
-        bp: position,
-        base,
-      });
-      for (const row of rows) {
-        const letter = row.strand === "forward" ? base : complement;
-        context.fillStyle = colors[letter] ?? "#666666";
-        context.fillText(
-          letter,
-          horizontal ? screen : row.center,
-          horizontal ? row.center : screen
+        const pixel =
+          holder.getFractionalPxOfBp(responseStart + i + 0.5, resolution) * scale;
+        const screen = map.getPixelFromCoordinate(
+          horizontal ? [pixel, 0] : [0, -pixel]
+        )[horizontal ? 0 : 1];
+        const base = sequence[i].toUpperCase();
+        const position = responseStart + i;
+        const segment = region.segments?.find(
+          (s) => s.start <= position && s.end > position
         );
+        let label = `${base} · Current assembly: ${(
+          position + 1
+        ).toLocaleString()} bp`;
+        if (
+          segment &&
+          !segment.gap &&
+          segment.sourceStart !== null &&
+          segment.sourceEnd !== null
+        ) {
+          const original = segment.reversed
+            ? segment.sourceEnd - (position - segment.start)
+            : segment.sourceStart + (position - segment.start) + 1;
+          label += `\nOriginal FASTA: ${
+            segment.source
+          }:${original.toLocaleString()} (${
+            segment.reversed ? "−" : "+"
+          } strand)`;
+          label += `\nContig: ${segment.contig}\nScaffold: ${
+            segment.scaffold ?? "unplaced"
+          }`;
+        }
+        const complement = complementBase(base);
+        const reverseLabel = label.replace(
+          `${base} · Current assembly:`,
+          `${complement} · Reverse strand (−), complement of ${base} · Current assembly:`
+        );
+        renderedBases.push({
+          screen,
+          label: `${label}\nForward strand (+)`,
+          reverseLabel,
+          bp: position,
+          base,
+        });
+        for (const row of rows) {
+          const letter = row.strand === "forward" ? base : complement;
+          context.fillStyle = colors[letter] ?? "#666666";
+          context.fillText(
+            letter,
+            horizontal ? screen : row.center,
+            horizontal ? row.center : screen
+          );
+        }
       }
     }
     const tracks = manager.viewAndLayersManager.track2DHolder;
@@ -881,12 +885,19 @@ async function render(id: number, allowFetch = true) {
       context.lineWidth = track.options.width;
       line();
     };
+    const drawnBoundaries = new Set<number>();
     for (
       let i = coordinateLowerBound(holder.prefix_sum_bp, start, (bp) => bp);
       i < holder.prefix_sum_bp.length && holder.prefix_sum_bp[i] <= end;
       i++
-    )
-      drawBoundary(holder.prefix_sum_bp[i], tracks.contigBordersTrack);
+    ) {
+      if (compact && (i === 0 || holder.isHiddenContig(i - 1))
+          && (i === holder.contig_count || holder.isHiddenContig(i))) continue;
+      const bp = holder.prefix_sum_bp[i];
+      const px = holder.getFractionalPxOfBp(bp, resolution);
+      if (!drawnBoundaries.has(px)) drawBoundary(bp, tracks.contigBordersTrack);
+      drawnBoundaries.add(px);
+    }
     const scaffolds = manager.scaffoldHolder.scaffoldBordersSorted;
     for (
       let i = Math.max(
@@ -897,6 +908,7 @@ async function render(id: number, allowFetch = true) {
       i++
     ) {
       const [borders, scaffoldId] = scaffolds[i];
+      if (compact && !holder.hasVisibleSequence(borders.startBP, borders.endBP)) continue;
       const name =
         manager.scaffoldHolder.scaffoldTable.get(scaffoldId)?.scaffoldName ??
         "Scaffold";

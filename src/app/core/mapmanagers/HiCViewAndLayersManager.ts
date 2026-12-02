@@ -1328,7 +1328,7 @@ class HiCViewAndLayersManager {
       const holder = this.mapManager.contigDimensionHolder;
       return Math.max(
         1,
-        (holder.prefix_sum_bp[holder.contig_count] ?? 0) / this.coordinateBaseBp
+        holder.getSequenceDisplayLength() / this.coordinateBaseBp
       );
     }
     return calculateMaximumScaledImageSizeForSets(primarySet, secondarySet);
@@ -3905,9 +3905,7 @@ class HiCViewAndLayersManager {
         existing.get("pixelResolution") === 1 / this.coordinateBaseBp &&
         collection.includes(existing) &&
         existing.get("sequenceLengthBp") ===
-          (this.mapManager.contigDimensionHolder.prefix_sum_bp[
-            this.mapManager.contigDimensionHolder.contig_count
-          ] ?? 0)
+          this.mapManager.contigDimensionHolder.getSequenceDisplayLength()
       )
         continue;
       if (existing) {
@@ -3920,7 +3918,7 @@ class HiCViewAndLayersManager {
       }
       const holder = this.mapManager.contigDimensionHolder;
       const size =
-        (holder.prefix_sum_bp[holder.contig_count] ?? 0) /
+        holder.getSequenceDisplayLength() /
         this.coordinateBaseBp;
       const pixel = 1 / this.coordinateBaseBp;
       const grid = new TileGrid({
@@ -3958,7 +3956,7 @@ class HiCViewAndLayersManager {
       layer.set("sequenceScale", true);
       layer.set(
         "sequenceLengthBp",
-        holder.prefix_sum_bp[holder.contig_count] ?? 0
+        holder.getSequenceDisplayLength()
       );
       this.sequenceLayers.set(source, layer);
       collection.push(layer);

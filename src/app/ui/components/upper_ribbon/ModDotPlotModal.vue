@@ -85,6 +85,7 @@
               </option>
               <option value="view" :disabled="!currentView">Current view</option>
             </select>
+            <p v-if="scopeWarning" class="alert alert-warning py-2" role="status">{{ scopeWarning }}</p>
             <label for="sequence-overlay-detail" class="form-label">Finest detail</label>
             <select
               id="sequence-overlay-detail"
@@ -518,6 +519,7 @@ import SequenceGapSettings from "./SequenceGapSettings.vue";
 import { useUiSettingsStore } from "@/app/stores/uiSettingsStore";
 import type { ContactMapManager } from "@/app/core/mapmanagers/ContactMapManager";
 import type { RegionBounds } from "@/app/core/mapmanagers/regionSelection";
+import { hiddenSelectionWarning } from "@/app/core/mapmanagers/hiddenSelection";
 import {
   SequenceAnalysisRequest,
   type SequenceAnalysisJob,
@@ -690,6 +692,13 @@ const jobOptions = computed<SequenceOverlayOptions>(() => ({
       }
     : {}),
 }));
+const scopeWarning = computed(() => {
+  const holder = props.mapManager.contigDimensionHolder;
+  const size = holder.prefix_sum_bp.at(-1) ?? 0;
+  const bounds = jobOptions.value.region ?? (scope.value === "assembly"
+    ? { rowStart: 0, columnStart: 0, rowEnd: size, columnEnd: size } : undefined);
+  return bounds ? hiddenSelectionWarning(holder, bounds) : "";
+});
 const cost = ref<SequenceAnalysisEstimate | null>(null);
 const costError = ref("");
 const acceptLargeOutput = ref(false);
@@ -947,12 +956,10 @@ async function poll() {
       return;
     }
     if (current.status === "failed") {
-      const title = alignment
-        ? "The dotplot could not finish."
-        : "ModDotPlot could not finish.";
+      const title = alignment ? "Dotplot could not finish" : "ModDotPlot could not finish";
       const stopped = current.error?.startsWith("Stopped:") ? current.error : undefined;
-      const description = stopped ?? "The bundled tool reported an error.";
-      error.value = stopped ?? `${title} ${description}`;
+      const description = current.error?.replace(new RegExp(`^${title}:\\s*`), "") || "The bundled tool reported an error.";
+      error.value = stopped ?? `${title}: ${description}`;
       showFailure(title, description, current.logs.slice(-40).join("\n"));
       return;
     }
