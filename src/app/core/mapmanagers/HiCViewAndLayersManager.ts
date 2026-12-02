@@ -44,6 +44,7 @@ import type { ViewOptions } from "ol/View";
 import type { Geometry } from "ol/geom";
 import TileLayer from "ol/layer/Tile";
 import VectorLayer from "ol/layer/Vector";
+import { clipVectorLayer } from "./viewportVectorGeometry";
 import VectorSource from "ol/source/Vector";
 import Stroke from "ol/style/Stroke";
 import Style from "ol/style/Style";
@@ -2460,9 +2461,12 @@ class HiCViewAndLayersManager {
           this.useVectorImageLayer ? VectorImageLayer : VectorLayer
         )({
           source: vectorSource,
+          updateWhileAnimating: true,
+          updateWhileInteracting: true,
           zIndex:
             this.layersZIndices.TRACK_2D_LAYER_Z_INDEX + track.options.zIndex,
         });
+        clipVectorLayer(vectorLayer);
         vectorLayer.setVisible(false);
         vectorLayer.set("bpResolution", bpResolution);
         vectorLayer.set(
@@ -3246,8 +3250,12 @@ class HiCViewAndLayersManager {
     this.entityHighlightLayer = new VectorLayer({
       source: new VectorSource(),
       style: selectionBorderStyle(),
+      updateWhileAnimating: true,
+      updateWhileInteracting: true,
       zIndex: this.layersZIndices.TRACK_2D_LAYER_Z_INDEX * 2 + 2,
     });
+    this.entityHighlightLayer.set("geometryRole", "entity-selection");
+    clipVectorLayer(this.entityHighlightLayer);
     this.mapManager.getMap().addLayer(this.entityHighlightLayer);
     const navigationModel = this.getNavigationResolutionModel();
     this.wheelZoomInteraction = new ContigMouseWheelZoom({

@@ -553,7 +553,7 @@ function loadPreset(event: Event) {
 .hict-layer-settings-head b { color:#1d2939; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; }
 .hict-place { display:inline-flex; border:1px solid #d0d5dd; border-radius:6px; overflow:hidden; }
 .hict-place button { padding:3px 9px; font-size:12.5px; color:#475467; border:0; background:white; white-space:nowrap; }
-.hict-place button.on { background:var(--hict-primary-soft); color:var(--hict-primary); font-weight:650; }
+.hict-place button.on { background:var(--hict-primary-soft); color:var(--hict-surface-fg); font-weight:650; }
 .hict-opacity { display:flex; align-items:center; gap:8px; font-size:12.5px; color:#475467; }
 .hict-opacity .form-range { flex:1; min-width:40px; }
 .layer-field { display:flex; align-items:center; justify-content:space-between; gap:12px; }

@@ -1374,3 +1374,16 @@ export class RemoteBlastRetrievalRequestDTO {
     return this.entity.options;
   }
 }
+import type { DotplotRegion } from "../api/request";
+
+/** Older servers only sent bounding ranges. A split bound cannot recover its pieces. */
+export function decodeDotplotRegion(
+  region: Omit<DotplotRegion, "rowFragments" | "columnFragments"> &
+    Partial<Pick<DotplotRegion, "rowFragments" | "columnFragments">>
+): DotplotRegion {
+  return {
+    ...region,
+    rowFragments: region.rowFragments ?? (region.split ? [] : [region.rows]),
+    columnFragments: region.columnFragments ?? (region.split ? [] : [region.columns]),
+  };
+}

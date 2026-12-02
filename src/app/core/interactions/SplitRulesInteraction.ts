@@ -35,6 +35,7 @@ import CommonUtils from "@/CommonUtils";
 import TileLayer from "ol/layer/Tile";
 import type { LayerResolutionDescriptor } from "../mapmanagers/resolutionModel";
 import type { VersionedXYZContactMapSource } from "../VersionedXYZSource";
+import { clipVectorLayer } from "../mapmanagers/viewportVectorGeometry";
 
 interface Options extends PIOpts {
   mapManager: ContactMapManager;
@@ -78,6 +79,7 @@ class SplitRulesInteraction extends PointerInteraction {
       updateWhileAnimating: true,
       updateWhileInteracting: true,
     });
+    clipVectorLayer(this.ruleOverlayLayer);
     this.ruleFeatures = [undefined, undefined];
   }
 

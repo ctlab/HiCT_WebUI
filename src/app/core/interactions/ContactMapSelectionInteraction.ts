@@ -25,6 +25,9 @@ import type { Options } from "ol/interaction/Extent";
 import { platformModifierKeyOnly } from "ol/events/condition";
 import { boundingExtent } from "ol/extent";
 import { useUiSettingsStore } from "@/app/stores/uiSettingsStore";
+import type VectorLayer from "ol/layer/Vector";
+import type VectorSource from "ol/source/Vector";
+import { clipVectorLayer } from "../mapmanagers/viewportVectorGeometry";
 
 function diagonal(point: number[]) {
   const value = (point[0] - point[1]) / 2;
@@ -35,6 +38,13 @@ export class ContactMapSelectionInteraction extends Extent {
   private anchor?: number[];
   constructor(options: Options, private readonly enabled: () => boolean) {
     super(options);
+    // OpenLayers 9.1 owns these display layers. The original extent stays available to selection tools.
+    const overlay = this as unknown as {
+      extentOverlay_: VectorLayer<VectorSource>;
+      vertexOverlay_: VectorLayer<VectorSource>;
+    };
+    clipVectorLayer(overlay.extentOverlay_);
+    clipVectorLayer(overlay.vertexOverlay_);
   }
 
   cancelGesture() {

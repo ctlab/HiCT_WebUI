@@ -8,6 +8,7 @@ import { FigureSnapshotLibrary } from "../export/FigureSnapshotLibrary";
 import { sourceResolutionLabel } from "../visualization/sourceResolutionInfo";
 import type { FigurePrintOptions } from "../export/FigurePrintSize";
 import { watchMapRenderCompletion } from "./mapRenderCompletion";
+import { clipVectorLayer } from "./viewportVectorGeometry";
 /*
  Copyright (c) 2021-2026 Aleksandr Serdiukov, Anton Zamyatin, Aleksandr Sinitsyn, Vitalii Dravgelis and Computer Technologies Laboratory ITMO University team.
 
@@ -312,6 +313,8 @@ class ContactMapManager {
     viewportSource.addFeature(viewportFeature);
     const viewportLayer = new VectorLayer({
       source: viewportSource,
+      updateWhileAnimating: true,
+      updateWhileInteracting: true,
       style: [
         new Style({
           stroke: new Stroke({
@@ -327,6 +330,8 @@ class ContactMapManager {
         }),
       ],
     });
+    viewportLayer.set("geometryRole", "minimap-viewport");
+    clipVectorLayer(viewportLayer);
 
     const projectionExtentTuple = projectionExtent as [
       number,

@@ -38,7 +38,9 @@ import {
   OpenFileResponseDTO,
   VisualizationOptionsDTO,
 } from "../dto/dto";
-import { HiCTAPIRequestDTO } from "../dto/requestDTO";
+import { decodeDotplotRegion, HiCTAPIRequestDTO } from "../dto/requestDTO";
+import type { DotplotRegion } from "./request";
+export type { DotplotRegion } from "./request";
 import {
   ConversionJobResponseDTO,
   ConversionToolchainStatusResponseDTO,
@@ -549,15 +551,6 @@ const journalResetPaths = new Set([
 ]);
 
 export type DotplotDisplayMode = "overlay" | "above" | "below";
-export type DotplotRegion = {
-  index: number;
-  rows: { start: number; end: number };
-  columns: { start: number; end: number };
-  levels: number[];
-  finest: number;
-  addedAt: string;
-  split: boolean;
-};
 export type DotplotResult = {
   id: string;
   kind: "dotplot" | "moddotplot";
@@ -1177,7 +1170,8 @@ class RequestManager {
   }
 
   public async listDotplotResults(): Promise<DotplotResult[]> {
-    return (await this.sendRequest(new ListDotplotResultsRequest())).data;
+    const { data } = await this.sendRequest(new ListDotplotResultsRequest());
+    return data.map((result: DotplotResult) => ({ ...result, regions: result.regions.map(decodeDotplotRegion) }));
   }
 
   private async mutateDotplotResult(

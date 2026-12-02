@@ -26,6 +26,8 @@
     </div>
     <div ref="list" class="hict-layer-list" role="listbox" tabindex="0"
       aria-label="Layer stack, top layer first" :style="{ maxHeight: `${height}px` }"
+      :aria-activedescendant="stack.selectedId ? `hict-layer-option-${stack.selectedId}` : undefined"
+      @keydown.up="selectAdjacent($event, -1)" @keydown.down="selectAdjacent($event, 1)"
       @keydown.delete="deleteFromList" @click.capture="guardDragClick">
       <div class="hict-layer group" role="presentation">
         <button class="eye" type="button" :aria-expanded="bordersExpanded" aria-label="Borders & labels"
@@ -46,7 +48,7 @@
         <button class="x" title="Cancel" @click="cancelOpening"><i class="bi bi-x-lg"></i></button>
       </div>
       <div v-for="(layer, index) of stack.layers" :key="layer.id" class="hict-layer"
-        role="option" :data-layer-id="layer.id" :aria-selected="stack.selectedId === layer.id"
+        role="option" :id="`hict-layer-option-${layer.id}`" :data-layer-id="layer.id" :aria-selected="stack.selectedId === layer.id"
         :class="{ sel: stack.selectedId === layer.id, 'layer-hidden': !layer.visible, err: layer.error,
           dragging: dragging === layer.id, 'drop-before': dropTarget?.id === layer.id && !dropTarget.after,
           'drop-after': dropTarget?.id === layer.id && dropTarget.after }"
@@ -254,6 +256,16 @@ function select(id: string) {
   stack.select(id);
   emit("select");
   void props.manager.viewAndLayersManager.selectDataLayer(id).catch(error => reportFailure("Select layer", error));
+}
+function selectAdjacent(event: KeyboardEvent, delta: number) {
+  if (event.target !== event.currentTarget || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  event.preventDefault();
+  const index = selectedIndex.value < 0
+    ? (delta > 0 ? 0 : stack.layers.length - 1) : selectedIndex.value + delta;
+  const layer = stack.layers[index];
+  if (!layer) return;
+  select(layer.id);
+  document.getElementById(`hict-layer-option-${layer.id}`)?.scrollIntoView({ block: "nearest" });
 }
 function show(layer: DataLayer) {
   stack.enabled = true;

@@ -53,6 +53,19 @@ export class ListDotplotResultsRequest implements HiCTAPIRequest {
   readonly requestPath = "/sequence/overlays/list";
 }
 
+export type DotplotBounds = { start: number; end: number };
+export type DotplotRegion = {
+  index: number;
+  rows: DotplotBounds;
+  columns: DotplotBounds;
+  rowFragments: DotplotBounds[];
+  columnFragments: DotplotBounds[];
+  levels: number[];
+  finest: number;
+  addedAt: string;
+  split: boolean;
+};
+
 export class OpenDotplotResultRequest implements HiCTAPIRequest {
   readonly requestPath = "/sequence/overlays/open";
   constructor(public readonly filename: string) {}

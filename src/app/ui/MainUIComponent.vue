@@ -441,6 +441,7 @@ import {
   ContactMapManager,
   // type ContactMapManagerOptions,
 } from "@/app/core/mapmanagers/ContactMapManager";
+import { renderedVectorGeometry } from "@/app/core/mapmanagers/viewportVectorGeometry";
 import {
   defineAsyncComponent,
   onMounted,
@@ -557,6 +558,11 @@ if ((window as any).__HICT_BENCHMARK_ENABLED__) {
       return openFileWithOptions(name, fasta);
     },
     manager: () => mapManager.value,
+    vectorGeometry: () => {
+      const manager = mapManager.value;
+      if (!manager) return [];
+      return [manager.getMap(), manager.minimap].flatMap(map => map ? renderedVectorGeometry(map) : []);
+    },
     feature: (properties: Record<string, unknown>) =>
       new BenchmarkFeature(properties),
   };

@@ -14,13 +14,16 @@ import { SequenceAnalysisRequest } from "../net/api/SequenceAnalysisRequest";
 import { useUiSettingsStore } from "@/app/stores/uiSettingsStore";
 import { alignmentMarker } from "../visualization/alignmentMarkers";
 import { alignmentRunGeometry } from "../visualization/alignmentRunGeometry";
+import { clipVectorLayer } from "./viewportVectorGeometry";
 
 /** Bounded alignment geometry uses the same fractional assembly mapping as the FASTA axes. */
 export class AlignmentDetailLayer {
   public readonly state = markRaw({ message: ref(""), visible: ref(false) });
   private readonly settings = useUiSettingsStore();
   private readonly source = new VectorSource();
-  private readonly layer = new VectorLayer({ source: this.source, zIndex: 90 });
+  private readonly layer = new VectorLayer({
+    source: this.source, zIndex: 90, updateWhileAnimating: true, updateWhileInteracting: true,
+  });
   private readonly listeners: EventsKey[];
   private readonly unsubscribers: (() => void)[];
   private timer?: number;
@@ -32,6 +35,7 @@ export class AlignmentDetailLayer {
   private pending?: Promise<void>;
 
   constructor(private readonly manager: ContactMapManager) {
+    clipVectorLayer(this.layer);
     manager.getMap().addLayer(this.layer);
     const schedule = () => {
       window.clearTimeout(this.timer);

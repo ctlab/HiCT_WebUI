@@ -1,7 +1,10 @@
 <template>
   <svg v-if="outlined.length" class="dotplot-region-outlines" aria-hidden="true">
     <g v-for="item in outlined" :key="`${item.layerId}:${item.index}`" :data-layer="item.layerId" :data-region="item.index">
-      <rect :x="item.x" :y="item.y" :width="item.width" :height="item.height" />
+      <g v-for="(fragment, index) in item.fragments" :key="index" :data-fragment="index"
+        :data-bounds="fragment.bounds.join(',')">
+        <path v-for="(edge, side) in fragment.edges" :key="side" :d="edge.path" :stroke-dashoffset="edge.phase" />
+      </g>
       <text :x="item.labelX" :y="item.labelY">{{ item.label }}</text>
     </g>
   </svg>
@@ -16,13 +19,16 @@ import { useLayersStore } from "@/app/stores/layersStore";
 import { useDotplotResultsStore } from "@/app/stores/dotplotResultsStore";
 import { formatDotplotSizes } from "@/app/core/sequence/dotplotResults";
 import { formatLength } from "@/app/core/format/formatSignal";
+import { clipSegment } from "@/app/core/mapmanagers/viewportVectorGeometry";
+import type { Extent } from "ol/extent";
 
 const props = defineProps<{ mapManager: ContactMapManager }>();
 const stack = useLayersStore();
 const preference = useDotplotResultsStore();
 type LayerRegion = DotplotRegion & { layerId: string };
 const regions = shallowRef<LayerRegion[]>([]);
-type Outline = { index: number; layerId: string; x: number; y: number; width: number; height: number; labelX: number; labelY: number; label: string };
+type Fragment = { bounds: Extent; edges: { path: string; phase: number }[] };
+type Outline = { index: number; layerId: string; fragments: Fragment[]; labelX: number; labelY: number; label: string };
 const outlined = shallowRef<Outline[]>([]);
 const api = props.mapManager.networkManager.requestManager;
 
@@ -74,17 +80,44 @@ watch(regions, (values, _, cleanup) => {
     previousView = key;
     const byLayer = new Map(layerIds.map((id, index) => [id, resolutions[index]]));
     const coordinate = (bp: number) => manager.contigDimensionHolder.getFractionalPxOfBp(bp, display.bpResolution) * display.pixelResolution;
+    const viewport: Extent = [0, 0, size[0], size[1]];
+    function axis(fragments: DotplotRegion["rowFragments"], vertical: boolean) {
+      const index = vertical ? 1 : 0;
+      const pixel = (bp: number) => map.getPixelFromCoordinate(vertical ? [0, -coordinate(bp)] : [coordinate(bp), 0])?.[index];
+      return fragments.flatMap(({ start, end }) => {
+        const a = pixel(start), b = pixel(end);
+        return a !== undefined && b !== undefined && Number.isFinite(a) && Number.isFinite(b)
+          && b > a && b > 0 && a < viewport[index + 2] ? [[a, b]] : [];
+      });
+    }
     outlined.value = values.flatMap((region, index) => {
       const resolution = byLayer.get(region.layerId);
       if (resolution === undefined) return [];
-      const start = map.getPixelFromCoordinate([coordinate(region.columns.start), -coordinate(region.rows.start)]);
-      const end = map.getPixelFromCoordinate([coordinate(region.columns.end), -coordinate(region.rows.end)]);
-      if (!start || !end || end[0] <= start[0] || end[1] <= start[1]
-          || end[0] <= 0 || end[1] <= 0 || start[0] >= size[0] || start[1] >= size[1]) return [];
+      const rows = axis(region.rowFragments, true);
+      const columns = axis(region.columnFragments, false);
+      const fragments: Fragment[] = [];
+      let largest: Extent | undefined, area = 0;
+      for (const [top, bottom] of rows) for (const [left, right] of columns) {
+        const bounds: Extent = [Math.max(left, 0), Math.max(top, 0), Math.min(right, size[0]), Math.min(bottom, size[1])];
+        const visibleArea = (bounds[2] - bounds[0]) * (bounds[3] - bounds[1]);
+        if (visibleArea > area) { largest = bounds; area = visibleArea; }
+        const corners = [[left, top], [right, top], [right, bottom], [left, bottom], [left, top]];
+        let distance = 0;
+        const edges = corners.slice(1).flatMap((end, side) => {
+          const start = corners[side];
+          const edge = clipSegment(start, end, viewport);
+          const phase = ((distance + (edge?.skipped ?? 0)) % 8);
+          distance += Math.hypot(end[0] - start[0], end[1] - start[1]);
+          return edge ? [{ path: `M ${edge.start.join(" ")} L ${edge.end.join(" ")}`, phase }] : [];
+        });
+        fragments.push({ bounds, edges });
+      }
+      if (!largest) return [];
       const note = resolution < region.finest ? " · zoom out to see it" : "";
-      return [{ index: region.index, layerId: region.layerId, x: start[0], y: start[1], width: end[0] - start[0], height: end[1] - start[1],
-        labelX: end[0] + 5, labelY: end[1] + 12,
-        label: labels[index] + note }];
+      const label = labels[index] + (region.split ? " · split by an edit" : "") + note;
+      return [{ index: region.index, layerId: region.layerId, fragments, label,
+        labelX: Math.max(4, Math.min(largest[0] + 5, size[0] - label.length * 7 - 4)),
+        labelY: Math.min(size[1] - 4, Math.max(12, largest[1] + 14)) }];
     });
   }
   const listener = map.on("postrender", project);
@@ -95,6 +128,6 @@ watch(regions, (values, _, cleanup) => {
 
 <style scoped>
 .dotplot-region-outlines { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 4; overflow: hidden; pointer-events: none; }
-rect { fill: none; stroke: #4338ca; stroke-width: 1.5; stroke-dasharray: 5 3; }
-text { font-family: system-ui, sans-serif; font-size: 11px; fill: #3730a3; stroke: white; stroke-width: 2.5; paint-order: stroke; }
+path { fill: none; stroke: var(--hict-strand-minus); stroke-width: 1.5; stroke-dasharray: 5 3; }
+text { font-family: system-ui, sans-serif; font-size: 11px; fill: var(--hict-surface-fg); stroke: var(--hict-ui-outline); stroke-width: 2.5; paint-order: stroke; }
 </style>

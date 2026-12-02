@@ -713,6 +713,7 @@ vm.runInNewContext(adapterSource, {
       };
     if (name === "../dto/requestDTO")
       return {
+        decodeDotplotRegion: (...args) => retrievalDtos.decodeDotplotRegion(...args),
         HiCTAPIRequestDTO: {
           toDTOClass: (request) => {
             if (serializationFailure) throw new Error("Serialization failed");
@@ -1065,6 +1066,26 @@ const resultLayer = {
   id: "overlay-layer", kind: "MODDOTPLOT", path: "processed/result.hict.hdf5", displayName: "Result",
   half: "LOWER", assembly: false, version: 1, resultSetId: "set-1",
 };
+const leftFragment = { start: 17_000_000, end: 17_020_000 };
+const rightFragment = { start: 105_000_000, end: 105_020_000 };
+const contiguous = { start: 104_980_000, end: 105_020_000 };
+const region = {
+  index: 1, rows: contiguous, columns: contiguous, levels: [1000], finest: 1000,
+  addedAt: "2026-12-02T00:00:00Z", split: false,
+};
+const splitRegion = {
+  ...region, split: true, rows: { start: leftFragment.start, end: rightFragment.end },
+  rowFragments: [leftFragment, rightFragment], columnFragments: [contiguous],
+};
+sequenceAdapter.sendRequest = async request => {
+  assert.equal(request.requestPath, "/sequence/overlays/list");
+  return { data: [{ id: "set-1", regions: [splitRegion, region, { ...region, split: true }] }] };
+};
+assert.deepEqual((await sequenceAdapter.listDotplotResults())[0].regions, [
+  splitRegion,
+  { ...region, rowFragments: [contiguous], columnFragments: [contiguous] },
+  { ...region, split: true, rowFragments: [], columnFragments: [] },
+]);
 sequenceAdapter.sendRequest = async (request) => {
   assert.equal(request.requestPath, "/sequence/overlays/show");
   const { shown } = retrievalDtos.HiCTAPIRequestDTO.toDTOClass(request).toDTO();

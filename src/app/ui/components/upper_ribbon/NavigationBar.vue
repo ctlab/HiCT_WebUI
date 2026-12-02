@@ -880,7 +880,6 @@
               :title="
                 linkedFastaFilename || 'Link the FASTA that matches this map'
               "
-              :aria-label="linkedFastaFilename ? 'Relink FASTA' : 'Link FASTA…'"
               @click="onOpenFASTAFile"
             >
               <i
