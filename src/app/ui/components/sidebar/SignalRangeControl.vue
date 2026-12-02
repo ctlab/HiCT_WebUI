@@ -1,5 +1,6 @@
 <template>
   <div
+    data-visualization-gesture
     ref="rail"
     class="signal-range"
     :class="{
@@ -12,7 +13,9 @@
     @pointerdown="start($event)"
     @pointermove="move"
     @pointerup="stop"
-    @pointercancel="stop"
+    @pointercancel="cancelPointer"
+    @lostpointercapture="cancelPointer"
+    @keydown.esc="escape"
   >
     <div class="range-rail"></div>
     <div
@@ -63,8 +66,7 @@
       :style="{ left: fraction(point) * 100 + '%' }"
       @contextmenu.stop.prevent="emit('remove', index)"
       @keydown.delete.prevent="emit('remove', index)"
-      @keydown.left.prevent="emit('point', index, point - (max - min) / 100)"
-      @keydown.right.prevent="emit('point', index, point + (max - min) / 100)"
+      @keydown="pointKey($event, index, point)"
       @pointerdown.stop="startPoint($event, index)"
     ></button>
   </div>
@@ -74,6 +76,7 @@
 </template>
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import type { VisualizationGesture } from "@/app/core/visualization/visualizationInteraction";
 type Side = "lower" | "upper" | "midpoint";
 const sides = computed<Side[]>(() =>
   props.midpoint === undefined
@@ -99,8 +102,7 @@ const emit = defineEmits<{
   (event: "lower" | "upper" | "midpoint", value: number): void;
   (event: "remove", index: number): void;
   (event: "point", index: number, value: number): void;
-  (event: "adjustment-start"): void;
-  (event: "adjustment-end"): void;
+  (event: "adjustment-start" | "adjustment-end" | "adjustment-cancel", kind: VisualizationGesture): void;
 }>();
 const rail = ref<HTMLElement>();
 const width = ref(300);
@@ -170,14 +172,15 @@ function removeMidpoint(event: MouseEvent) {
 }
 function startPoint(event: PointerEvent, index: number) {
   if (event.button !== 0 || !rail.value) return;
-  emit("adjustment-start");
+  emit("adjustment-start", "pointer");
+  (event.currentTarget as HTMLElement).focus({ preventScroll: true });
   pointDrag = { id: event.pointerId, index };
   rail.value.setPointerCapture(event.pointerId);
   event.preventDefault();
 }
 function start(event: PointerEvent, side?: Side) {
   if (event.button !== 0 || !rail.value || !(props.max > props.min)) return;
-  emit("adjustment-start");
+  emit("adjustment-start", "pointer");
   const value = at(event);
   side ??=
     Math.abs(value - props.lower) < Math.abs(value - props.upper)
@@ -201,14 +204,31 @@ function move(event: PointerEvent) {
     event.preventDefault();
   }
 }
-function stop(event: PointerEvent) {
-  if (drag?.pointer !== event.pointerId && pointDrag?.id !== event.pointerId)
-    return;
+function finishPointer(pointer: number, cancelled: boolean) {
+  if (drag?.pointer !== pointer && pointDrag?.id !== pointer) return;
   pointDrag = undefined;
-  if (rail.value?.hasPointerCapture(event.pointerId))
-    rail.value.releasePointerCapture(event.pointerId);
   drag = undefined;
-  emit("adjustment-end");
+  if (rail.value?.hasPointerCapture(pointer)) rail.value.releasePointerCapture(pointer);
+  emit(cancelled ? "adjustment-cancel" : "adjustment-end", "pointer");
+}
+function stop(event: PointerEvent) { finishPointer(event.pointerId, false); }
+function cancelPointer(event: PointerEvent) { finishPointer(event.pointerId, true); }
+function escape(event: KeyboardEvent) {
+  const pointer = drag?.pointer ?? pointDrag?.id;
+  if (pointer === undefined) emit("adjustment-cancel", "keyboard");
+  else finishPointer(pointer, true);
+  event.preventDefault();
+  event.stopPropagation();
+}
+function pointKey(event: KeyboardEvent, index: number, value: number) {
+  const direction = ["ArrowRight", "ArrowUp"].includes(event.key) ? 1
+    : ["ArrowLeft", "ArrowDown"].includes(event.key) ? -1 : 0;
+  if (!direction) return;
+  emit("adjustment-start", "keyboard");
+  emit("point", index, value + direction * (props.max - props.min) / 100);
+  emit("adjustment-end", "keyboard");
+  event.preventDefault();
+  event.stopPropagation();
 }
 function key(event: KeyboardEvent, side: Side) {
   const current = clamp(valueFor(side));
@@ -226,9 +246,9 @@ function key(event: KeyboardEvent, side: Side) {
     End: upper,
   };
   if (event.key in values) {
-    emit("adjustment-start");
+    emit("adjustment-start", "keyboard");
     change(side, values[event.key]);
-    emit("adjustment-end");
+    emit("adjustment-end", "keyboard");
     event.preventDefault();
     event.stopPropagation();
   }

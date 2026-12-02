@@ -1,14 +1,14 @@
 <template>
-  <div class="stop-editor" role="group" aria-label="Gradient stops">
+  <div data-visualization-gesture class="stop-editor" role="group" aria-label="Gradient stops">
     <div ref="rail" class="stop-rail" :style="{ background: gradient }">
       <button v-for="(stop, index) in stops" :key="index" type="button"
         role="slider" :aria-label="'Stop ' + (index + 1) + ' position'"
         :aria-valuemin="0" :aria-valuemax="100" :aria-valuenow="Math.round(stop.position * 100)"
         :style="{ left: stop.position * 100 + '%', background: stop.color.RGBA }"
         @pointerdown="start($event, index)" @pointermove="move" @pointerup="end"
-        @pointercancel="end" @lostpointercapture="end"
-        @keydown.left.prevent="moveStop(index, stop.position - .01)"
-        @keydown.right.prevent="moveStop(index, stop.position + .01)"
+        @pointercancel="cancel" @lostpointercapture="cancel" @keydown.esc.stop.prevent="cancelActive"
+        @keydown.left.prevent="moveByKey(index, -.01)"
+        @keydown.right.prevent="moveByKey(index, .01)"
         @contextmenu.prevent="remove(index)" @keydown.delete.prevent="remove(index)">
       </button>
     </div>
@@ -28,6 +28,7 @@
 </template>
 
 <script setup lang="ts">
+import type { VisualizationGesture } from "@/app/core/visualization/visualizationInteraction";
 import { computed, ref } from "vue";
 import type { ColorTranslator } from "colortranslator";
 import { colorAtLayerStop } from "@/app/core/visualization/colormap/layerColorMaps";
@@ -35,7 +36,12 @@ import type { GradientStop } from "@/app/core/visualization/colormap/MultiStopGr
 import ColorPickerRectangle from "./ColorPickerRectangle.vue";
 
 const props = defineProps<{ stops: readonly GradientStop[] }>();
-const emit = defineEmits<{ (event: "update", stops: GradientStop[]): void }>();
+const emit = defineEmits<{
+  update: [stops: GradientStop[]];
+  "adjustment-start": [kind: VisualizationGesture];
+  "adjustment-end": [kind: VisualizationGesture];
+  "adjustment-cancel": [kind: VisualizationGesture];
+}>();
 const rail = ref<HTMLElement>();
 const gradient = computed(() => `linear-gradient(to right, ${props.stops.map(
   ({ position, color }) => `${color.RGBA} ${position * 100}%`
@@ -54,7 +60,10 @@ function moveStop(index: number, position: number) {
 function start(event: PointerEvent, index: number) {
   if (event.button !== 0) return;
   drag = { index, pointer: event.pointerId };
-  (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+  emit("adjustment-start", "pointer");
+  const handle = event.currentTarget as HTMLElement;
+  handle.focus({ preventScroll: true });
+  handle.setPointerCapture(event.pointerId);
 }
 function move(event: PointerEvent) {
   if (drag?.pointer !== event.pointerId) return;
@@ -62,7 +71,22 @@ function move(event: PointerEvent) {
   if (bounds?.width) moveStop(drag.index, (event.clientX - bounds.left) / bounds.width);
 }
 function end(event: PointerEvent) {
-  if (drag?.pointer === event.pointerId) drag = undefined;
+  if (drag?.pointer !== event.pointerId) return;
+  drag = undefined;
+  emit("adjustment-end", "pointer");
+}
+function cancel(event: PointerEvent) {
+  if (drag?.pointer === event.pointerId) cancelActive();
+}
+function cancelActive() {
+  const kind = drag ? "pointer" : "keyboard";
+  drag = undefined;
+  emit("adjustment-cancel", kind);
+}
+function moveByKey(index: number, delta: number) {
+  emit("adjustment-start", "keyboard");
+  moveStop(index, props.stops[index].position + delta);
+  emit("adjustment-end", "keyboard");
 }
 function changeColor(index: number, color: ColorTranslator) {
   emit("update", props.stops.map((stop, i) => i === index ? { ...stop, color } : stop));

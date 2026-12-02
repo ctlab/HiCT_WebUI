@@ -43,9 +43,9 @@
                   : formatSignal(lowerBound)
               "
               @focus="startThresholdEdit($event, 'lower', lowerBound)"
-              @blur="focusedThreshold = null"
-              @input="lowerBound = readThreshold($event)"
-              @keydown.enter="applySettings"
+              @blur="finishThresholdEdit"
+              @input="editThreshold($event, 'lower')"
+              @keydown="thresholdKey"
             />
             <ColorPickerRectangle
               :position="'left'"
@@ -68,9 +68,9 @@
                   : formatSignal(upperBound)
               "
               @focus="startThresholdEdit($event, 'upper', upperBound)"
-              @blur="focusedThreshold = null"
-              @input="upperBound = readThreshold($event)"
-              @keydown.enter="applySettings"
+              @blur="finishThresholdEdit"
+              @input="editThreshold($event, 'upper')"
+              @keydown="thresholdKey"
             />
             <ColorPickerRectangle
               :position="'left'"
@@ -114,8 +114,9 @@
         @point="editPoint"
         :midpoint-text="formatSignal(midpointSignal) + ' signal; half color'"
         :gradient="colorRailGradient"
-        @adjustment-start="keepAdjustmentLimits"
-        @adjustment-end="adjustingView = undefined"
+        @adjustment-start="startAdjustment"
+        @adjustment-end="endAdjustment"
+        @adjustment-cancel="cancelAdjustment"
         @lower="onLowerRangeInput"
         @upper="onUpperRangeInput"
         @midpoint="onMidpointInput"
@@ -146,6 +147,9 @@
             :curve-endpoints="
               midpointPosition === undefined ? undefined : endpointWeights
             "
+            @adjustment-start="startAdjustment"
+            @adjustment-end="endAdjustment"
+            @adjustment-cancel="cancelAdjustment"
             @edit="editPoint"
             @edit-endpoint="editEndpoint"
             @remove="removePoint"
@@ -186,24 +190,6 @@
         </template>
       </SignalRangeControl>
       <p
-        v-if="visualizationOptionsStore.pendingVisualizationMutations"
-        class="range-help mb-0"
-        role="status"
-      >
-        Applying visualization changes…
-      </p>
-      <p
-        v-else-if="visualizationOptionsStore.visualizationDraftState"
-        class="range-help mb-0"
-        role="status"
-      >
-        {{
-          visualizationOptionsStore.visualizationDraftState === "scheduled"
-            ? "Preview pending…"
-            : "Changes pending. Apply to retry."
-        }}
-      </p>
-      <p
         v-if="rangeValidationError"
         class="small text-danger mb-0"
         role="alert"
@@ -216,7 +202,7 @@
       </p>
       <NormalizationSelector
         :map-manager="props.mapManager"
-        @apply="applySettings"
+        @commit="submitDraft"
       >
         <template #normalization-note>
           <p
@@ -284,23 +270,17 @@
             <div class="range-option" v-if="!percentageSignalScale">
               <span>Exact limits</span>
               <button
-                v-if="rangeScanning"
-                type="button"
-                class="range-text-button"
-                @click="cancelExactRange"
-              >
-                Cancel scan
-              </button>
-              <button
-                v-else
+                :disabled="rangeScanning"
                 type="button"
                 class="range-text-button"
                 title="Reads all tiles to update the data range used by Auto"
-                @click="fetchExactRange"
+                @click="pendingExactRange = true"
               >
                 Scan whole map
               </button>
             </div>
+            <DeferredVisualizationChange v-if="pendingExactRange || rangeScanning" :computing="rangeScanning"
+              cancellable @apply="startExactRange" @revert="pendingExactRange = false" @cancel="cancelExactRange" />
             <p
               class="range-help mb-0"
               role="status"
@@ -330,9 +310,9 @@
             <select
               id="cooler-weights-nan-policy"
               ref="excludedBinsSelect"
-              v-model="coolerWeightsNaNPolicy"
+              :value="pendingWeightPolicy ?? coolerWeightsNaNPolicy"
               class="form-select form-select-sm excluded-bins-choice"
-              @change="onCoolerWeightsNaNPolicyChanged"
+              @change="chooseWeightPolicy"
             >
               <option value="DISABLE_WEIGHTS">
                 Show raw contacts (no balancing)
@@ -345,6 +325,8 @@
               </option>
             </select>
           </div>
+          <DeferredVisualizationChange v-if="pendingWeightPolicy" :computing="computingWeightPolicy"
+            @apply="applyWeightPolicy" @revert="pendingWeightPolicy = undefined" />
         </template>
         <template #advanced-help>
           <p v-if="midpointPosition !== undefined" class="range-help mb-0">
@@ -355,19 +337,23 @@
         </template>
       </NormalizationSelector>
 
-      <button
-        type="button"
-        id="gradient-apply-button"
-        class="btn btn-primary gradient-apply-button"
-        @click="applySettings"
-      >
-        Apply
-      </button>
+      <div class="legacy-live-actions">
+        <button v-if="failedDraft" type="button" class="btn btn-sm btn-link" @click="submitDraft(failedDraft)">
+          Changes not applied · Retry
+        </button>
+        <template v-else-if="!pendingExactRange && !rangeScanning && !pendingWeightPolicy">
+          <span>Changes apply immediately</span>
+          <button v-if="baselineGradient" type="button" class="btn btn-sm btn-link" @click="revertGradient">Revert</button>
+          <button type="button" class="btn btn-sm btn-link" @click="setColorGamma(1)">Reset</button>
+        </template>
+      </div>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
+import type { VisualizationDraft } from "@/app/core/visualization/visualizationDrafts";
+import { visualizationInteraction, type VisualizationGesture } from "@/app/core/visualization/visualizationInteraction";
 import { formatSignal } from "@/app/core/format/formatSignal";
 import { identityColors } from "@/app/core/sequence/modDotPlot";
 import {
@@ -381,6 +367,7 @@ import {
   watch,
 } from "vue";
 import { ContactMapManager } from "@/app/core/mapmanagers/ContactMapManager";
+import DeferredVisualizationChange from "../common/DeferredVisualizationChange.vue";
 import SignalRangeControl from "./SignalRangeControl.vue";
 import ViewportSignalHistogram from "./ViewportSignalHistogram.vue";
 import {
@@ -389,7 +376,6 @@ import {
 } from "@/app/core/visualization/oePalette";
 import NormalizationSelector from "../upper_ribbon/NormalizationSelector.vue";
 import ColorPickerRectangle from "./ColorPickerRectangle.vue";
-import { toast } from "vue-sonner";
 import { reportFailure } from "@/app/ui/reportFailure";
 import { useVisualizationOptionsStore } from "@/app/stores/visualizationOptionsStore";
 import { storeToRefs } from "pinia";
@@ -420,12 +406,20 @@ const {
   preLogBase,
   applyCoolerWeights,
   postLogBase,
-  colormap,
+  colormap: appliedColormap,
   coolerWeightsNaNPolicy,
   coolerWeightsHaveNaNs,
   coolerWeightsNaNCount,
   diagonalMask,
 } = storeToRefs(visualizationOptionsStore);
+const colormap = shallowRef(appliedColormap.value);
+const baselineGradient = shallowRef<SimpleLinearGradient>();
+const failedDraft = shallowRef<VisualizationDraft>();
+const pendingExactRange = ref(false);
+const pendingWeightPolicy = ref<typeof coolerWeightsNaNPolicy.value>();
+const computingWeightPolicy = ref(false);
+let pendingDraft: VisualizationDraft = {};
+let draftRevision = 0;
 const diagonalDistance = ref("");
 const diagonalError = ref("");
 const pendingDiagonalMask = ref<DiagonalMask>();
@@ -488,8 +482,10 @@ const observedExpectedPalette = computed(
 function chooseOePalette(id: string): void {
   const preset = OE_PALETTE_PRESETS.find((p) => p.id === id);
   if (!preset) return;
+  interaction.start("text");
   fromColor.value = new ColorTranslator(preset.startColor, { legacyCSS: true });
   toColor.value = new ColorTranslator(preset.endColor, { legacyCSS: true });
+  interaction.end("text");
 }
 const signalMin: Ref<number> = ref(0);
 const signalMax: Ref<number> = ref(1);
@@ -513,10 +509,24 @@ function startThresholdEdit(
     if (document.activeElement === input) input.select();
   });
 }
-function readThreshold(event: Event): number {
+function editThreshold(event: Event, field: "lower" | "upper"): void {
+  interaction.start("text");
   thresholdDraft.value = (event.target as HTMLInputElement).value;
   const value = thresholdDraft.value.trim();
-  return value ? Number(value) : NaN;
+  (field === "lower" ? lowerBound : upperBound).value = value ? Number(value) : NaN;
+}
+function finishThresholdEdit(): void {
+  interaction.end("text");
+  focusedThreshold.value = null;
+}
+function thresholdKey(event: KeyboardEvent): void {
+  if (event.key === "Enter") {
+    interaction.end("text");
+    event.preventDefault();
+  } else if (event.key === "Escape") {
+    cancelAdjustment();
+    event.stopPropagation();
+  }
 }
 const lowerBound: Ref<number> = ref(signalMin.value);
 const upperBound: Ref<number> = ref(signalMax.value);
@@ -532,6 +542,58 @@ const rangeValidationError = computed(() => {
     return "O/E limits must satisfy 0 < lower < 1 < upper.";
   return "";
 });
+const interaction = visualizationInteraction(
+  () => ({ gradient: colormap.value, draft: pendingDraft, text: thresholdDraft.value }),
+  state => {
+    pendingDraft = state.draft;
+    thresholdDraft.value = state.text;
+    colormap.value = state.gradient;
+  },
+  () => {
+    if (rangeValidationError.value) return;
+    const patch = pendingDraft;
+    pendingDraft = {};
+    if (Object.keys(patch).length) submitDraft(patch);
+  },
+);
+
+watch(appliedColormap, gradient => {
+  if (!interaction.active) colormap.value = gradient;
+  if (!baselineGradient.value && gradient instanceof SimpleLinearGradient) baselineGradient.value = gradient;
+}, { immediate: true });
+
+function submitDraft(patch: VisualizationDraft): void {
+  const manager = props.mapManager;
+  if (!manager || manager.isDisposed) return;
+  const revision = ++draftRevision;
+  failedDraft.value = undefined;
+  void manager.visualizationManager.commitVisualizationDraft(patch).then(options => {
+    if (revision === draftRevision && !interaction.active) colormap.value = options.colormap;
+  }).catch(error => {
+    if (revision !== draftRevision || manager.isDisposed) return;
+    cancelAdjustment();
+    colormap.value = appliedColormap.value;
+    failedDraft.value = patch;
+    reportFailure("Apply visualization settings", error);
+  });
+}
+
+function revertGradient(): void {
+  const gradient = baselineGradient.value;
+  if (!gradient) return;
+  colormap.value = gradient;
+  submitDraft({
+    minSignal: gradient.minSignal, maxSignal: gradient.maxSignal,
+    startColor: gradient.startColorRGBA.HEXA, endColor: gradient.endColorRGBA.HEXA,
+    gamma: gradient.gamma, curve: gradient.curve ?? null, curveMode: gradient.curveMode ?? null,
+  });
+}
+
+function stageDraft(patch: VisualizationDraft): void {
+  pendingDraft = { ...pendingDraft, ...patch };
+  interaction.change();
+}
+
 type ManualHistogramView = HistogramRange & { domain: HistogramRange };
 const autoDataRange = shallowRef<HistogramRange>({ from: 0, to: 1 });
 const manualView = shallowRef<ManualHistogramView>();
@@ -570,8 +632,10 @@ const histogramContext = computed(() =>
   ])
 );
 function fitViewportLevels(lower: number, upper: number): void {
+  interaction.start("text");
   lowerBound.value = lower;
   upperBound.value = upper;
+  interaction.end("text");
 }
 let rangeDomainContext = "";
 let rangeMap: ContactMapManager | undefined;
@@ -785,7 +849,7 @@ function setColorGamma(gamma: number, curve?: number[], mode?: CurveMode): void 
     curve,
     mode
   );
-  props.mapManager?.visualizationManager.noteVisualizationDraft({
+  stageDraft({
     gamma,
     curve: curve ?? null,
     curveMode: mode ?? null,
@@ -832,8 +896,19 @@ const colorRailGradient = computed(() => {
 });
 // Capture both ends before either threshold changes. Otherwise an outlying selected
 // threshold can drag the computed domain along with it on every pointer move.
-function keepAdjustmentLimits() {
+function startAdjustment(kind: VisualizationGesture): void {
+  const alreadyAdjusting = interaction.active === kind;
+  interaction.start(kind);
+  if (alreadyAdjusting) return;
   adjustingView.value = { from: viewFrom.value, to: viewTo.value, domain: axisDomain.value };
+}
+function endAdjustment(kind: VisualizationGesture): void {
+  interaction.end(kind);
+  adjustingView.value = undefined;
+}
+function cancelAdjustment(kind?: VisualizationGesture): void {
+  interaction.cancel(kind);
+  adjustingView.value = undefined;
 }
 function storeHistogramView(view: ManualHistogramView | undefined): void {
   adjustingView.value = undefined;
@@ -1002,20 +1077,14 @@ watch(
   ],
   (next, previous) => {
     if (syncingFromColormap.value) return;
-    const patch: import("@/app/core/visualization/visualizationDrafts").VisualizationDraft =
-      {};
+    const patch: VisualizationDraft = {};
     if (next[0] !== previous[0]) patch.startColor = fromColor.value.HEXA;
     if (next[1] !== previous[1]) patch.endColor = toColor.value.HEXA;
     if (next[2] !== previous[2]) patch.minSignal = lowerBound.value;
     if (next[3] !== previous[3]) patch.maxSignal = upperBound.value;
-    const valid =
-      Number.isFinite(lowerBound.value) &&
-      Number.isFinite(upperBound.value) &&
-      upperBound.value > lowerBound.value &&
-      (!observedExpectedPalette.value ||
-        (lowerBound.value > 0 && lowerBound.value < 1 && upperBound.value > 1));
-    props.mapManager?.visualizationManager.noteVisualizationDraft(patch, valid);
-  }
+    stageDraft(patch);
+  },
+  { flush: "sync" }
 );
 
 watch(
@@ -1051,6 +1120,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  cancelAdjustment();
   window.removeEventListener("hict:render-pipeline-changed", onPipelineChanged);
   rangeMap?.getMap().un("moveend", onViewportRangeChanged);
   rangeMap?.getMap().un("rendercomplete", onViewportRangeChanged);
@@ -1390,47 +1460,29 @@ function updateFromStore() {
   }
 }
 
-function applySettings() {
-  if (!(upperBound.value > lowerBound.value)) {
-    toast.error(
-      "Signal range must be positive: lower threshold must be below upper threshold."
-    );
-    return;
-  }
-  if (
-    observedExpectedPalette.value &&
-    !(lowerBound.value > 0 && lowerBound.value < 1 && upperBound.value > 1)
-  ) {
-    toast.error(
-      "O/E limits must straddle neutral 1: choose 0 < lower < 1 < upper."
-    );
-    return;
-  }
-  const source = selectedLegacySource.value;
-  const action = source
-    ? props.mapManager?.visualizationManager.applyVisualizationSettingsForSourceAndReload(
-        source,
-        activeVisualizationTargetId.value
-      )
-    : props.mapManager?.visualizationManager.applyVisualizationSettingsAndReload();
-  action?.catch((error) => {
-    reportFailure("Apply visualization settings", error);
-  });
+function startExactRange(): void {
+  pendingExactRange.value = false;
+  void fetchExactRange();
 }
 
-function onCoolerWeightsNaNPolicyChanged(): void {
-  const keepWeights = coolerWeightsNaNPolicy.value !== "DISABLE_WEIGHTS";
-  const manager = props.mapManager;
-  if (!manager) {
-    applyCoolerWeights.value = keepWeights;
-    applySettings();
-    return;
+function chooseWeightPolicy(event: Event): void {
+  const value = (event.target as HTMLSelectElement).value as typeof coolerWeightsNaNPolicy.value;
+  pendingWeightPolicy.value = value === coolerWeightsNaNPolicy.value ? undefined : value;
+}
+
+async function applyWeightPolicy(): Promise<void> {
+  const policy = pendingWeightPolicy.value;
+  const manager = props.mapManager?.visualizationManager;
+  if (!policy || !manager || computingWeightPolicy.value) return;
+  computingWeightPolicy.value = true;
+  try {
+    await manager.applyCoolerWeightsPolicy(policy, policy !== "DISABLE_WEIGHTS");
+    if (pendingWeightPolicy.value === policy) pendingWeightPolicy.value = undefined;
+  } catch (error) {
+    reportFailure("Apply Cooler weight policy", error);
+  } finally {
+    computingWeightPolicy.value = false;
   }
-  manager.visualizationManager
-    .applyCoolerWeightsPolicy(coolerWeightsNaNPolicy.value, keepWeights)
-    .catch((error) => {
-      reportFailure("Apply Cooler weight policy", error);
-    });
 }
 
 function onLowerRangeInput(value: number): void {
@@ -1488,6 +1540,8 @@ function finiteOr(value: number, fallback: number): number {
 </script>
 
 <style scoped>
+.legacy-live-actions { display: flex; align-items: center; gap: .25rem; color: var(--hict-surface-muted, #475467); }
+
 .oe-palette-preset {
   display: grid;
   gap: 4px;

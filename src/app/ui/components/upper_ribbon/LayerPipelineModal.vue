@@ -45,8 +45,10 @@
                 <label class="form-label mb-0">Custom expression
                   <textarea v-model="expressionText" class="form-control font-monospace" rows="9" spellcheck="false"></textarea>
                 </label>
+                <DeferredVisualizationChange v-if="expressionDirty || working" :computing="working"
+                  @apply="applyCustom" @revert="revertCustom" />
+                <div v-else class="text-muted small">Changes apply immediately</div>
                 <div class="d-flex flex-wrap align-items-center gap-2">
-                  <button type="button" class="btn btn-sm btn-primary" :disabled="working" @click="applyCustom">Apply</button>
                   <button v-if="custom" type="button" class="btn btn-sm btn-outline-secondary" :disabled="working" @click="reset">
                     Reset to standard
                   </button>
@@ -94,6 +96,7 @@ import { useEscDismissableDialog } from "@/app/ui/escapeDialogRegistry";
 import { useModalFocus } from "@/app/ui/modalFocus";
 import { reportFailure } from "@/app/ui/reportFailure";
 import { layerSwatch, layerPlacement } from "../sidebar/layerLabels";
+import DeferredVisualizationChange from "../common/DeferredVisualizationChange.vue";
 import LayerSettings from "../sidebar/LayerSettings.vue";
 
 const props = defineProps<{ manager: ContactMapManager }>();
@@ -113,6 +116,8 @@ const editingCustom = ref(false);
 const working = ref(false);
 const editingError = ref("");
 const expressionText = ref("");
+const expressionBaseline = ref("");
+const expressionDirty = computed(() => expressionText.value !== expressionBaseline.value);
 const presetName = ref("");
 const activeOutput = computed(() => selected.value && outputs.value[selected.value.id]);
 const custom = computed(() => activeOutput.value?.mode === "CUSTOM" || selected.value?.pipelineMode === "CUSTOM");
@@ -133,7 +138,10 @@ watch(() => selected.value?.id, () => {
   presetName.value = "";
 });
 watch(activeOutput, output => {
-  if (output?.mode === "CUSTOM") expressionText.value = JSON.stringify(output.expression, null, 2);
+  if (output?.mode === "CUSTOM") {
+    expressionBaseline.value = JSON.stringify(output.expression, null, 2);
+    expressionText.value = expressionBaseline.value;
+  }
 }, { immediate: true });
 onMounted(() => {
   void props.manager.networkManager.requestManager.getRenderPipelineConfig(true).then(setConfig)
@@ -143,7 +151,9 @@ onMounted(() => {
 function editCustom() {
   editingCustom.value = true;
   editingError.value = "";
-  expressionText.value = JSON.stringify({ type: "source", source: "PRIMARY" }, null, 2);
+  expressionBaseline.value = activeOutput.value?.mode === "CUSTOM"
+    ? JSON.stringify(activeOutput.value.expression, null, 2) : "";
+  expressionText.value = expressionBaseline.value || JSON.stringify({ type: "source", source: "PRIMARY" }, null, 2);
 }
 async function setOutput(output: LayerPipelineOutput) {
   const id = selected.value?.id;
@@ -160,6 +170,11 @@ async function setOutput(output: LayerPipelineOutput) {
 }
 function reset() {
   void setOutput({ mode: "STANDARD" });
+}
+function revertCustom() {
+  if (custom.value) expressionText.value = expressionBaseline.value;
+  else editingCustom.value = false;
+  editingError.value = "";
 }
 function applyCustom() {
   let parsed: unknown;
@@ -185,7 +200,10 @@ function savePreset() {
 function loadPreset(event: Event) {
   const id = (event.target as HTMLSelectElement).value;
   const output = presets.value.find(preset => String(preset.option_id) === id)?.layerPipeline;
-  if (output?.mode === "CUSTOM") expressionText.value = JSON.stringify(output.expression, null, 2);
+  if (output?.mode === "CUSTOM") {
+    expressionBaseline.value = JSON.stringify(output.expression, null, 2);
+    expressionText.value = expressionBaseline.value;
+  }
 }
 </script>
 

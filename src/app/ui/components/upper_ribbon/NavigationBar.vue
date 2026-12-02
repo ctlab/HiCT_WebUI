@@ -1602,6 +1602,8 @@
           No map resolutions are available yet.
         </div>
       </div>
+      <DeferredVisualizationChange v-if="resolutionRestrictionPending" class="mx-3 mb-2"
+        @apply="commitResolutionRestriction" @revert="refreshResolutionRestrictionState" />
       <div class="settings-footer">
         <button
           class="btn btn-primary"
@@ -1616,6 +1618,7 @@
 </template>
 
 <script setup lang="ts">
+import DeferredVisualizationChange from "../common/DeferredVisualizationChange.vue";
 import { resolveApiBase } from "@/app/core/net/apiBase";
 import AdvancedSection from "../common/AdvancedSection.vue";
 import UserGuideModal from "./UserGuideModal.vue";
@@ -1975,6 +1978,13 @@ const osdFieldDescriptions: Record<string, string> = {
   visibleResolutions: "The available detail levels for visible sources.",
 };
 const enabledResolutions = ref<number[]>([]);
+const appliedResolutions = ref<number[]>([]);
+const resolutionRestrictionPending = computed(() =>
+  appliedResolutions.value.join(",") !== enabledResolutions.value.join(","));
+function commitResolutionRestriction(): void {
+  props.mapManager?.getLayersManager().setEnabledBpResolutions(enabledResolutions.value);
+  refreshResolutionRestrictionState();
+}
 const resolutionFinestLimit = ref<number | null>(null);
 const resolutionCoarsestLimit = ref<number | null>(null);
 const availableResolutions = computed(
@@ -2001,7 +2011,8 @@ function moveOsdField(field: string, delta: number): void {
 function refreshResolutionRestrictionState(): void {
   const manager = props.mapManager?.getLayersManager();
   const all = manager?.getAllNavigationBpResolutions() ?? [];
-  enabledResolutions.value = manager?.getEnabledBpResolutions() ?? all;
+  appliedResolutions.value = manager?.getEnabledBpResolutions() ?? all;
+  enabledResolutions.value = [...appliedResolutions.value];
   resolutionFinestLimit.value = enabledResolutions.value[0] ?? all[0] ?? null;
   resolutionCoarsestLimit.value =
     enabledResolutions.value[enabledResolutions.value.length - 1] ??
@@ -2024,7 +2035,6 @@ function applyEnabledResolutions(next: number[]): void {
     return;
   }
   enabledResolutions.value = normalized;
-  props.mapManager?.getLayersManager().setEnabledBpResolutions(normalized);
 }
 
 function toggleResolution(resolution: number, enabled: boolean): void {

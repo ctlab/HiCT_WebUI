@@ -616,22 +616,16 @@ class VersionedXYZContactMapSource extends XYZ {
     return Math.max(0, Math.min(255, Math.round(value)));
   }
 
-  /**
-   * do_reload
-   */
-  public do_reload() {
-    this.invalidatePendingTileRequests();
-    this.tileCache.expireCache({});
-    this.tileCache.clear();
-    ++this.sourceVersion;
-    this.installTileUrlFunction();
-    this.changed();
+  public do_reload(keepLoaded = false) {
+    this.reloadWithVersion(this.sourceVersion + 1, keepLoaded);
   }
 
-  public reloadWithVersion(version: number) {
+  public reloadWithVersion(version: number, keepLoaded = false) {
     this.invalidatePendingTileRequests();
-    this.tileCache.expireCache({});
-    this.tileCache.clear();
+    if (!keepLoaded) {
+      this.tileCache.expireCache({});
+      this.tileCache.clear();
+    }
     this.sourceVersion = Math.max(0, Math.floor(version));
     this.installTileUrlFunction();
     this.changed();

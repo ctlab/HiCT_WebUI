@@ -110,6 +110,14 @@ export const useLayersStore = defineStore("layersStore", () => {
     } : layer);
   }
 
+  function setStyleRevisions(sources: SourceLayerResponse[]) {
+    const updates = new Map(sources.map(source => [source.id, source]));
+    layers.value = layers.value.map(layer => {
+      const source = updates.get(layer.id);
+      return source ? { ...layer, version: source.version, visualizationVersion: source.visualizationVersion } : layer;
+    });
+  }
+
   function reorder(ids: string[]) {
     const byId = new Map(layers.value.map((layer) => [layer.id, layer]));
     const ordered: DataLayer[] = [];
@@ -172,6 +180,6 @@ export const useLayersStore = defineStore("layersStore", () => {
   return { pipelineRequest, openLayerPipeline,
     layers, selectedId, selected, assembly, firstNonAssembly, enabled, legacyPipelineActive, usesRegisteredRenderer,
     visualization, legendVisible,
-    reset, select, setSources, update, reorder, setVisualization, capture, restore,
+    reset, select, setSources, setStyleRevisions, update, reorder, setVisualization, capture, restore,
   };
 });

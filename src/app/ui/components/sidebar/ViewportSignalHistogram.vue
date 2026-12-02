@@ -1,5 +1,6 @@
 <template>
   <div
+    data-visualization-gesture
     class="viewport-histogram"
     role="group"
     aria-label="Viewport signal histogram"
@@ -11,7 +12,9 @@
       @dblclick="addPoint"
       @pointermove="movePoint"
       @pointerup="endPoint"
-      @pointercancel="endPoint"
+      @pointercancel="cancelPoint"
+      @lostpointercapture="cancelPoint"
+      @keydown.esc="escapePoint"
       @wheel.stop.prevent="wheelView"
     >
       <svg
@@ -133,6 +136,7 @@
   </div>
 </template>
 <script setup lang="ts">
+import type { VisualizationGesture } from "@/app/core/visualization/visualizationInteraction";
 import { formatLength, formatSignalCompact } from "@/app/core/format/formatSignal";
 import type { DiagonalMask } from "@/app/core/visualization/diagonalMask";
 import { validHistogramView, type HistogramRange } from "@/app/core/visualization/histogramView";
@@ -182,6 +186,7 @@ const props = defineProps<{
   position: (value: number) => number;
 }>();
 const emit = defineEmits<{
+  (event: "adjustment-start" | "adjustment-end" | "adjustment-cancel", kind: VisualizationGesture): void;
   (event: "edit", index: number, position: number, output: number): void;
   (event: "edit-endpoint", endpoint: Endpoint, output: number): void;
   (event: "remove", index: number): void;
@@ -275,12 +280,15 @@ function addPoint(event: MouseEvent) {
 }
 function beginPoint(event: PointerEvent, index: number) {
   if (event.button !== 0) return;
+  (event.currentTarget as HTMLElement).focus({ preventScroll: true });
+  emit("adjustment-start", "pointer");
   dragging = { id: event.pointerId, point: index };
   editor.value?.setPointerCapture(event.pointerId);
 }
 function beginEndpoint(event: PointerEvent, point: Endpoint) {
   if (event.button !== 0) return;
   (event.currentTarget as HTMLButtonElement).focus({ preventScroll: true });
+  emit("adjustment-start", "pointer");
   dragging = { id: event.pointerId, point };
   activeEndpoint.value = point;
   editor.value?.setPointerCapture(event.pointerId);
@@ -292,7 +300,10 @@ function adjustEndpoint(event: KeyboardEvent, side: Endpoint) {
   event.preventDefault();
   const percent = Math.round(100 * props.curveEndpoints[side]);
   const next = percent + (up ? 1 : -1) * (event.shiftKey ? 10 : 1);
+  emit("adjustment-start", "keyboard");
   emit("edit-endpoint", side, Math.max(0, Math.min(100, next)) / 100);
+  emit("adjustment-end", "keyboard");
+  event.stopPropagation();
 }
 function movePoint(event: PointerEvent) {
   if (dragging?.id !== event.pointerId) return;
@@ -307,10 +318,20 @@ function movePoint(event: PointerEvent) {
     top <= 4 ? 1 : top >= rect.height - 4 ? 0 : 1 - top / rect.height;
   emit("edit-endpoint", dragging.point, output);
 }
-function endPoint(event: PointerEvent) {
-  if (dragging?.id !== event.pointerId) return;
+function finishPoint(pointer: number, cancelled: boolean) {
+  if (dragging?.id !== pointer) return;
   dragging = undefined;
   activeEndpoint.value = undefined;
+  if (editor.value?.hasPointerCapture(pointer)) editor.value.releasePointerCapture(pointer);
+  emit(cancelled ? "adjustment-cancel" : "adjustment-end", "pointer");
+}
+function endPoint(event: PointerEvent) { finishPoint(event.pointerId, false); }
+function cancelPoint(event: PointerEvent) { finishPoint(event.pointerId, true); }
+function escapePoint(event: KeyboardEvent) {
+  if (dragging) finishPoint(dragging.id, true);
+  else emit("adjustment-cancel", "keyboard");
+  event.preventDefault();
+  event.stopPropagation();
 }
 const result = shallowRef<SignalHistogram>();
 const layerRange = shallowRef<FiniteRange>();

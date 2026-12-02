@@ -53,7 +53,6 @@ export const useVisualizationOptionsStore = defineStore(
     const coolerWeightsNaNCount = ref(0);
     const diagonalMask = ref<Readonly<DiagonalMask>>(DEFAULT_DIAGONAL_MASK);
     const pendingVisualizationMutations = ref(0);
-    const visualizationDraftState = ref<"scheduled" | "unapplied" | null>(null);
     const colormap: Ref<Colormap> = ref(
       new SimpleLinearGradient(
         new ColorTranslator("rgba(0,255,0,0.0)", { legacyCSS: true }),
@@ -112,7 +111,6 @@ export const useVisualizationOptionsStore = defineStore(
       coolerWeightsNaNCount,
       diagonalMask,
       pendingVisualizationMutations,
-      visualizationDraftState,
       signalEditable,
       colormap,
       asVisualizationOptions,

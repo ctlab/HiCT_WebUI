@@ -59,6 +59,7 @@ const vPicker: Ref<HTMLElement | null> = ref(null);
 const overlayRoot: Ref<HTMLDivElement | null> = ref(null);
 const pickerOpen = ref(false);
 let suppressPickerEvents = false;
+let colorDrag: { pointer: number; original: ColorTranslator; changed: boolean } | undefined;
 
 watch(
   () => props.getDefaultColor(),
@@ -94,6 +95,7 @@ onMounted(() => {
     overlayRoot.value = document.createElement("div");
     overlayRoot.value.className = "hict-color-picker-overlay";
     overlayRoot.value.style.display = "none";
+    overlayRoot.value.setAttribute("data-visualization-gesture", "");
     document.body.appendChild(overlayRoot.value);
     picker.value = new Picker({
       parent: overlayRoot.value,
@@ -104,7 +106,8 @@ onMounted(() => {
         });
         colorSelectorStyleObject.value["background"] = currentColor.value.RGBA;
         if (pickerOpen.value && !suppressPickerEvents) {
-          emit("onColorChanged", currentColor.value as ColorTranslator);
+          if (colorDrag) colorDrag.changed = true;
+          else emit("onColorChanged", currentColor.value as ColorTranslator);
         }
       },
       onDone: function (color) {
@@ -112,13 +115,17 @@ onMounted(() => {
           legacyCSS: true,
         });
         colorSelectorStyleObject.value["background"] = currentColor.value.RGBA;
-        if (pickerOpen.value && !suppressPickerEvents) {
+        if (pickerOpen.value && !suppressPickerEvents && currentColor.value.RGBA !== props.getDefaultColor()?.RGBA) {
           emit("onColorChanged", currentColor.value as ColorTranslator);
         }
         closePicker();
       },
       popup: false,
     });
+    overlayRoot.value.addEventListener("pointerdown", startColorDrag, true);
+    overlayRoot.value.addEventListener("keydown", cancelColorDrag, true);
+    window.addEventListener("pointerup", finishColorDrag);
+    window.addEventListener("pointercancel", finishColorDrag);
     document.addEventListener("mousedown", onDocumentMouseDown, true);
     window.addEventListener("resize", positionOverlay);
     window.addEventListener("scroll", positionOverlay, true);
@@ -126,12 +133,59 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  window.removeEventListener("pointerup", finishColorDrag);
+  window.removeEventListener("pointercancel", finishColorDrag);
   document.removeEventListener("mousedown", onDocumentMouseDown, true);
   window.removeEventListener("resize", positionOverlay);
   window.removeEventListener("scroll", positionOverlay, true);
   picker.value?.destroy();
   overlayRoot.value?.remove();
 });
+
+function startColorDrag(event: PointerEvent): void {
+  if (event.button !== 0 || !currentColor.value || !(event.target instanceof Element)
+    || !event.target.closest(".picker_hue, .picker_sl, .picker_alpha")) return;
+  colorDrag = { pointer: event.pointerId, original: currentColor.value as ColorTranslator, changed: false };
+  const overlay = overlayRoot.value;
+  if (overlay && !overlay.contains(document.activeElement)) {
+    overlay.tabIndex = -1;
+    overlay.focus({ preventScroll: true });
+  }
+}
+
+function restoreColorDrag(): void {
+  if (!colorDrag) return;
+  const color = colorDrag.original;
+  colorDrag = undefined;
+  suppressPickerEvents = true;
+  try {
+    picker.value?.setColor(color.RGBA, false);
+    currentColor.value = color;
+    colorSelectorStyleObject.value["background"] = color.RGBA;
+  } finally {
+    suppressPickerEvents = false;
+  }
+}
+
+function finishColorDrag(event: PointerEvent): void {
+  if (colorDrag?.pointer !== event.pointerId) return;
+  if (event.type === "pointercancel") {
+    restoreColorDrag();
+    return;
+  }
+  const changed = colorDrag.changed && colorDrag.original.RGBA !== currentColor.value?.RGBA;
+  colorDrag = undefined;
+  if (changed && currentColor.value) emit("onColorChanged", currentColor.value as ColorTranslator);
+}
+
+function cancelColorDrag(event: KeyboardEvent): void {
+  if (event.key !== "Escape" || !colorDrag) return;
+  // End the picker library's native mouse gesture before restoring the local colour.
+  window.dispatchEvent(new MouseEvent("mouseup"));
+  restoreColorDrag();
+  event.stopPropagation();
+  event.preventDefault();
+}
 
 function togglePicker() {
   if (pickerOpen.value) {

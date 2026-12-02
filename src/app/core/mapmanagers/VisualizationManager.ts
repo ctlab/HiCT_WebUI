@@ -37,6 +37,7 @@ import {
   diagnosticBounds,
   querySignalHistogram,
 } from "../visualization/signalDiagnostics";
+import { useLayersStore } from "@/app/stores/layersStore";
 import { useMatrixViewStore } from "@/app/stores/matrixViewStore";
 import { viewportLevels } from "../visualization/viewportHistogram";
 import {
@@ -477,16 +478,13 @@ class VisualizationManager {
     "hict:visualization-options-updated";
   public readonly visualizationOptionsStore = useVisualizationOptionsStore();
   private readonly moveEndListener?: EventsKey;
+  private readonly peerStyles?: BroadcastChannel;
   private expectedProfileSyncInFlight = false;
   private pendingExpectedProfileRefresh = false;
   private readonly pendingOptionRequests = new Set<Promise<unknown>>();
   private visualizationOptionsLoadGeneration = 0;
   private observedDisplayOptions: VisualizationOptions | null = null;
   private readonly drafts = new VisualizationDrafts();
-  private readonly draftTimers = new Map<
-    string,
-    { context: VisualizationContext; timer: number }
-  >();
   private mutationTail: Promise<unknown> = Promise.resolve();
   private mutationContext: VisualizationContext | undefined;
   private readonly latestApplications = new Map<string, number>();
@@ -506,6 +504,21 @@ class VisualizationManager {
   // must not refit thresholds, publish a pipeline or invalidate decoded tiles.
 
   public constructor(public readonly mapManager: ContactMapManager) {
+    if (typeof BroadcastChannel !== "undefined") {
+      this.peerStyles = new BroadcastChannel(`hict-map-visualization:${mapManager.networkManager.host}`);
+      this.peerStyles.onmessage = ({ data }) => {
+        if (mapManager.isDisposed || useLayersStore().usesRegisteredRenderer
+          || data?.filename !== mapManager.getOptions().filename
+          || (data.source !== "PRIMARY" && data.source !== "SECONDARY")) return;
+        const source: SourceName = data.source;
+        void this.waitForPendingOptionRequests().then(async () => {
+          if (mapManager.isDisposed) return;
+          const { source: selected, targetId } = this.captureVisualizationContext();
+          if (selected === source) await this.loadVisualizationOptionsForSource(selected, targetId);
+          if (!mapManager.isDisposed) mapManager.viewAndLayersManager.reloadLegacyStyle(source);
+        }).catch(error => console.warn("Could not read shared visualization settings", error));
+      };
+    }
     this.moveEndListener = this.mapManager.getMap().on("moveend", () => {
       void this.refreshExpectedProfileOnMoveEnd();
       void this.refitCoverageOnResolutionChange("PRIMARY");
@@ -514,24 +527,20 @@ class VisualizationManager {
   }
 
   public dispose(): void {
+    this.peerStyles?.close();
     ++this.visualizationOptionsLoadGeneration;
     this.latestApplications.clear();
     this.normalizationFits.clear();
     for (const fit of this.coverageFits.values()) fit.controller.abort();
     this.coverageFits.clear();
     this.savedCoverageFits.clear();
-    for (const { timer } of this.draftTimers.values())
-      window.clearTimeout(timer);
-    this.draftTimers.clear();
     if (this.moveEndListener) {
       unByKey(this.moveEndListener);
     }
   }
 
   public async waitForPendingOptionRequests(): Promise<void> {
-    this.flushVisualizationDrafts();
-    while (this.pendingOptionRequests.size > 0 || this.draftTimers.size > 0) {
-      this.flushVisualizationDrafts();
+    while (this.pendingOptionRequests.size > 0) {
       await Promise.allSettled([...this.pendingOptionRequests]);
     }
   }
@@ -564,30 +573,29 @@ class VisualizationManager {
     };
   }
 
-  private refreshVisualizationDraftState(): void {
-    if (this.mapManager.isDisposed) return;
-    const context = this.captureVisualizationContext();
-    this.visualizationOptionsStore.visualizationDraftState = Object.keys(
-      this.drafts.read(context)
-    ).length
-      ? this.draftTimers.has(visualizationContextKey(context))
-        ? "scheduled"
-        : "unapplied"
-      : null;
-  }
-
   private acknowledgeVisualizationDraft(
     context: VisualizationContext,
     revision: number,
     fields?: readonly (keyof VisualizationDraft)[]
   ): void {
     this.drafts.acknowledge(context, revision, fields);
-    this.refreshVisualizationDraftState();
   }
 
-  public noteVisualizationDraft(patch: VisualizationDraft, valid = true): void {
-    if (this.mapManager.isDisposed || !Object.keys(patch).length) return;
+  public commitVisualizationDraft(patch: VisualizationDraft): Promise<VisualizationOptions> {
     const context = this.captureVisualizationContext();
+    this.recordVisualizationDraft(context, patch);
+    const revision = this.drafts.revision(context);
+    return this.queueVisualizationApplication(context).then(options => {
+      if (!this.mapManager.isDisposed)
+        this.peerStyles?.postMessage({ source: context.source, filename: this.mapManager.getOptions().filename });
+      return options;
+    }).catch(error => {
+      this.acknowledgeVisualizationDraft(context, revision);
+      throw error;
+    });
+  }
+
+  private recordVisualizationDraft(context: VisualizationContext, patch: VisualizationDraft): void {
     this.drafts.note(context, patch);
     if ("minSignal" in patch || "maxSignal" in patch) {
       this.manualCoverageLimits.add(visualizationContextKey(context));
@@ -605,41 +613,6 @@ class VisualizationManager {
       ].some((field) => field in patch)
     )
       this.normalizationFits.delete(visualizationContextKey(context));
-    this.cancelDraftTimer(context);
-    if (!valid) {
-      this.refreshVisualizationDraftState();
-      return;
-    }
-    const key = visualizationContextKey(context);
-    const timer = window.setTimeout(() => {
-      this.draftTimers.delete(key);
-      void this.queueVisualizationApplication(context).catch(
-        (error) =>
-          !this.mapManager.isDisposed &&
-          reportFailure("Apply visualization settings", error)
-      );
-    }, 350);
-    this.draftTimers.set(key, { context, timer });
-    this.refreshVisualizationDraftState();
-  }
-
-  private cancelDraftTimer(context: VisualizationContext): void {
-    const key = visualizationContextKey(context),
-      pending = this.draftTimers.get(key);
-    if (pending) window.clearTimeout(pending.timer);
-    this.draftTimers.delete(key);
-  }
-
-  private flushVisualizationDrafts(): void {
-    for (const { context, timer } of Array.from(this.draftTimers.values())) {
-      window.clearTimeout(timer);
-      this.draftTimers.delete(visualizationContextKey(context));
-      void this.queueVisualizationApplication(context).catch(
-        (error) =>
-          !this.mapManager.isDisposed &&
-          reportFailure("Apply visualization settings", error)
-      );
-    }
   }
 
   private runVisualizationMutation<T>(
@@ -707,7 +680,6 @@ class VisualizationManager {
       this.drafts.read(projectedContext)
     );
     this.visualizationOptionsStore.setVisualizationOptions(projected);
-    this.refreshVisualizationDraftState();
     return projected;
   }
 
@@ -746,7 +718,6 @@ class VisualizationManager {
     context: VisualizationContext,
     fallback?: VisualizationOptions
   ): Promise<VisualizationOptions> {
-    this.cancelDraftTimer(context);
     const patch = this.drafts.read(context),
       revision = this.drafts.revision(context);
     if (!fallback && !Object.keys(patch).length)
@@ -826,7 +797,6 @@ class VisualizationManager {
     targetId?: string | null
   ): Promise<VisualizationOptions> {
     const captured = this.captureVisualizationContext(source, targetId);
-    this.refreshVisualizationDraftState();
     const generation = ++this.visualizationOptionsLoadGeneration;
     if (this.mapManager.isDisposed)
       return this.visualizationOptionsStore.asVisualizationOptions();
@@ -1701,7 +1671,6 @@ class VisualizationManager {
 
   /** Display modes are primary-only views. Never rebuild the user's rendering graph. */
   public setSignalDisplayMode(mode: SignalDisplayMode): Promise<void> {
-    this.flushVisualizationDrafts();
     return this.runVisualizationMutation(
       { source: "PRIMARY", targetId: null, mode },
       () => this.setSignalDisplayModeNow(mode)
@@ -1888,7 +1857,6 @@ class VisualizationManager {
     options: VisualizationOptions,
     pipeline?: Record<string, unknown>
   ): Promise<VisualizationOptions> {
-    this.flushVisualizationDrafts();
     const context: VisualizationContext = {
       source: "PRIMARY",
       targetId: null,
@@ -1927,7 +1895,6 @@ class VisualizationManager {
     source: SourceName,
     targetId?: string | null
   ): Promise<VisualizationOptions> {
-    this.flushVisualizationDrafts();
     const context = this.captureVisualizationContext(source, targetId ?? null);
     if (source === "PRIMARY") context.mode = options.signalDisplayMode;
     const patch = visualizationOptionsDraft(options);
@@ -1987,7 +1954,7 @@ class VisualizationManager {
         preserveCustomPipeline: true,
         visualizationOptions: options,
       });
-      await this.mapManager.reloadTilesFromBackend();
+      this.mapManager.viewAndLayersManager.reloadLegacyStyle(context.source);
       return result;
     }
     const config = await this.getActiveRenderPipelineConfig();
@@ -1998,7 +1965,7 @@ class VisualizationManager {
         skipAutoThresholdRefresh: true,
         visualizationOptions: options,
       });
-      await this.mapManager.reloadTilesFromBackend();
+      this.mapManager.viewAndLayersManager.reloadLegacyStyle(context.source);
       return result;
     }
     if (
@@ -2020,7 +1987,7 @@ class VisualizationManager {
       await this.mapManager.networkManager.requestManager.setRenderPipelineConfig(
         config
       );
-    await this.mapManager.reloadTilesFromBackend();
+    this.mapManager.viewAndLayersManager.reloadLegacyStyle(context.source);
     return options;
   }
 
@@ -2034,7 +2001,6 @@ class VisualizationManager {
     keepWeights: boolean,
     context = this.captureVisualizationContext()
   ): Promise<void> {
-    this.cancelDraftTimer(context);
     const revision = this.drafts.note(context, {
       coolerWeightsNaNPolicy: policy,
       applyCoolerWeights: keepWeights,

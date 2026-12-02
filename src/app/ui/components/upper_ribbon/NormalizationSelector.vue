@@ -92,10 +92,10 @@
         id="normalization-mode"
         ref="normalizationSelect"
         class="form-select form-select-sm normalization-select"
-        :value="choice"
+        :value="pendingChoice ?? choice"
         :disabled="preparing || contactUnavailable || !signalEditable"
         :aria-describedby="normalizationHelpId"
-        @change="onChoose(($event.target as HTMLSelectElement).value)"
+        @change="chooseNormalization(($event.target as HTMLSelectElement).value)"
       >
         <option value="none">None</option>
         <option value="sqrt">Square-root coverage</option>
@@ -104,6 +104,8 @@
         </option>
       </select>
     </div>
+    <DeferredVisualizationChange v-if="pendingChoice && !preparing"
+      @apply="applyCoverageChoice" @revert="pendingChoice = undefined" />
     <slot name="normalization-note" />
     <div
       v-if="preparing || choice === 'sqrt'"
@@ -114,7 +116,7 @@
     >
       <div>
         <strong>Square-root coverage</strong> ·
-        <span v-if="preparing">preparing {{ Math.round(prepareProgress * 100) }}%</span>
+        <span v-if="preparing">Computing… (you can keep working)</span>
         <span v-else class="coverage-ready">
           <i class="bi bi-check-circle" aria-hidden="true"></i>
           {{ savedCoverage[activeSource] ? "ready (saved for this map)" : "ready" }}
@@ -269,12 +271,13 @@ import {
 } from "vue";
 import type { CoolerWeightsNaNPolicy } from "@/app/core/visualization/VisualizationOptions";
 import { prepareCoverage } from "@/app/core/visualization/coverageNormalization";
+import DeferredVisualizationChange from "../common/DeferredVisualizationChange.vue";
 import CoverageExplanation from "../common/CoverageExplanation.vue";
 import type {
   NormalizationSource,
   NormalizationWeightMode,
 } from "@/app/core/net/api/RequestManager";
-import type { VisualizationContext } from "@/app/core/visualization/visualizationDrafts";
+import type { VisualizationContext, VisualizationDraft } from "@/app/core/visualization/visualizationDrafts";
 import { useMatrixViewStore } from "@/app/stores/matrixViewStore";
 import { importedWeightsAvailability } from "@/app/core/net/SourceCapabilities";
 import { useVisualizationOptionsStore } from "@/app/stores/visualizationOptionsStore";
@@ -324,7 +327,7 @@ const weightsUnavailable = computed(
   () => weightsAvailability.value?.state === "UNAVAILABLE"
 );
 
-const emit = defineEmits<{ (e: "apply"): void }>();
+const emit = defineEmits<{ commit: [patch: VisualizationDraft] }>();
 
 const DEFAULT_BASE = 2;
 const MAX_BASE = 1000;
@@ -364,10 +367,8 @@ function setTransform(on: boolean): void {
   baseError.value = "";
   // Off is a separate state: the remembered base is kept, never negated into something else.
   if (on) rememberedBase.value = DEFAULT_BASE;
-  postLogBase.value = on ? DEFAULT_BASE : -rememberedBase.value;
-  props.mapManager?.visualizationManager.noteVisualizationDraft({
-    postLogBase: postLogBase.value,
-  });
+  const base = on ? DEFAULT_BASE : -rememberedBase.value;
+  if (postLogBase.value !== base) emit("commit", { postLogBase: base });
 }
 
 function commitBase(): void {
@@ -384,10 +385,7 @@ function commitBase(): void {
   rememberedBase.value = value;
   baseDraft.value = formatBase(value);
   if (logEnabled.value) {
-    postLogBase.value = value;
-    props.mapManager?.visualizationManager.noteVisualizationDraft({
-      postLogBase: value,
-    });
+    if (postLogBase.value !== value) emit("commit", { postLogBase: value });
   }
 }
 
@@ -404,11 +402,9 @@ const scalingMode = computed<ScalingMode>({
   set: (mode) => {
     // Mutually exclusive: choosing one clears the other. The legacy "both" is only ever shown.
     if (mode === "both") return;
-    resolutionLinearScaling.value = mode === "linear";
-    resolutionScaling.value = mode === "quadratic";
-    props.mapManager?.visualizationManager.noteVisualizationDraft({
-      resolutionScaling: resolutionScaling.value,
-      resolutionLinearScaling: resolutionLinearScaling.value,
+    emit("commit", {
+      resolutionScaling: mode === "quadratic",
+      resolutionLinearScaling: mode === "linear",
     });
   },
 });
@@ -417,14 +413,12 @@ const legacyPreLog = computed(
   () => preLogBase.value > 0 && isValidLogBase(preLogBase.value)
 );
 function removePreLog(): void {
-  preLogBase.value = -1;
-  props.mapManager?.visualizationManager.noteVisualizationDraft({
+  emit("commit", {
     preLogBase: -1,
   });
 }
 function stopAutoThreshold(): void {
-  autoThresholdEnabled.value = false;
-  props.mapManager?.visualizationManager.noteVisualizationDraft({
+  emit("commit", {
     autoThresholdEnabled: false,
   });
 }
@@ -432,13 +426,7 @@ function stopAutoThreshold(): void {
 function resetAttributes(): void {
   preLogBase.value = -1;
   rememberedBase.value = DEFAULT_BASE;
-  postLogBase.value = DEFAULT_BASE;
-  applyCoolerWeights.value = false;
-  resolutionScaling.value = false;
-  resolutionLinearScaling.value = false;
-  autoThresholdEnabled.value = false;
-  autoThresholdQuantile.value = 0.995;
-  props.mapManager?.visualizationManager.noteVisualizationDraft({
+  emit("commit", {
     preLogBase: -1,
     postLogBase: DEFAULT_BASE,
     applyCoolerWeights: false,
@@ -447,7 +435,6 @@ function resetAttributes(): void {
     autoThresholdEnabled: false,
     autoThresholdQuantile: 0.995,
   });
-  emit("apply");
 }
 
 const activeSource = computed(() => matrixViewStore.selectedLegacySource);
@@ -632,7 +619,31 @@ async function applyChoice(
   }
 }
 
-async function onChoose(value: string): Promise<void> {
+const pendingChoice = ref<"sqrt">();
+watch([activeSource, () => props.mapManager], () => { pendingChoice.value = undefined; });
+
+async function chooseNormalization(value: string): Promise<void> {
+  pendingChoice.value = undefined;
+  if (value === "sqrt" && choice.value !== "sqrt") {
+    const source = activeSource.value;
+    const ready = await requests()?.coverageNormalizationStatus(source)
+      .then(status => status.state === "READY", () => false);
+    if (activeSource.value !== source || normalizationSelect.value?.value !== value) return;
+    if (!ready) {
+      pendingChoice.value = "sqrt";
+      return;
+    }
+    void onChoose("sqrt", true);
+    return;
+  }
+  void onChoose(value);
+}
+function applyCoverageChoice(): void {
+  pendingChoice.value = undefined;
+  void onChoose("sqrt");
+}
+
+async function onChoose(value: string, ready = false): Promise<void> {
   const attempt = beginChoice();
   if (!attempt) return;
   const source = attempt.context.source;
@@ -644,7 +655,7 @@ async function onChoose(value: string): Promise<void> {
       return;
     }
     if (
-      value === "sqrt" &&
+      value === "sqrt" && !ready &&
       !(await waitForPreparation(
         attempt.manager,
         source,
@@ -709,6 +720,7 @@ function openRenderingPipeline(): void {
 </script>
 
 <style scoped>
+
 .signal-processing {
   min-width: 0;
   margin: 0.5rem 0 0.75rem;

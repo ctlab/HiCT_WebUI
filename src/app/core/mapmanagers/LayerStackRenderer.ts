@@ -74,6 +74,7 @@ interface RenderedLayer {
   layer: StackTile;
   key: string;
   tileVersion: number;
+  contentVersion: number;
 }
 
 interface RetainedTiles {
@@ -221,6 +222,7 @@ export class LayerStackRenderer {
         : projected || comparison ? nativePrimary.pixelResolution / sampleFactor : native.pixelResolution;
       const bpResolution = comparison ? nativePrimary.bpResolution : native.bpResolution;
       const tileVersion = layerState.version;
+      const contentVersion = layerState.contentVersion ?? tileVersion;
       const key = [bpResolution, pixelResolution, size, this.manager.tileSize, layerState.half,
         projected ? nativePrimary.bpResolution : "", sampleFactor, sequence].join("/");
       let entry = existing;
@@ -250,7 +252,7 @@ export class LayerStackRenderer {
           blendedContext?.restore();
           blendedContext = undefined;
         });
-        entry = { layer, key: "", tileVersion };
+        entry = { layer, key: "", tileVersion, contentVersion };
         this.rendered.set(layerState.id, entry);
         map.addLayer(layer);
       }
@@ -281,7 +283,8 @@ export class LayerStackRenderer {
         entry.key = key;
         entry.tileVersion = tileVersion;
       } else if (entry.tileVersion !== tileVersion || reload) {
-        layer.getSource()?.do_reload();
+        if (reload && entry.tileVersion === tileVersion) layer.getSource()?.do_reload();
+        else layer.getSource()?.reloadWithVersion(tileVersion, !reload && entry.contentVersion === contentVersion);
         entry.tileVersion = tileVersion;
       }
       layer.getSource()?.resumeLoading();
@@ -290,6 +293,7 @@ export class LayerStackRenderer {
       layer.set("projectionKey", projected ? `${nativePrimary.bpResolution}/${bpResolution}/${sampleFactor}` : undefined);
       layer.set("pixelResolution", pixelResolution);
       layer.setZIndex(this.manager.layersZIndices.HIC_MAP_LAYER_Z_INDEX + state.layers.length - index);
+      entry.contentVersion = contentVersion;
       layer.setOpacity(layerState.opacity);
       layer.setExtent(scope);
       layer.setVisible(true);

@@ -719,6 +719,7 @@ function handleGlobalEscape(event: KeyboardEvent): void {
   if (event.key !== "Escape" || event.repeat) {
     return;
   }
+  if (event.target instanceof Element && event.target.closest("[data-visualization-gesture]")) return;
   if (dismissTopmostEscDialog()) {
     event.preventDefault();
     event.stopPropagation();
@@ -2252,6 +2253,7 @@ onMounted(() => {
   window.addEventListener("keydown", handleGlobalEscape, true);
   syncUiChromePalette();
   workspaceTimer = window.setInterval(() => {
+    void mapManager.value?.viewAndLayersManager.pollRegisteredLayerStyles();
     void persistWorkspace();
   }, 1000);
 });

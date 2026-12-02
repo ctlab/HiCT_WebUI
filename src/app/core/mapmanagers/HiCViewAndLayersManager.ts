@@ -2573,6 +2573,19 @@ class HiCViewAndLayersManager {
     return config;
   }
 
+  private readonly layerStyleWrites = new Map<string, Promise<void>>();
+
+  public async writeLayerStyle<T>(id: string, change: () => Promise<T>): Promise<T> {
+    const write = (this.layerStyleWrites.get(id) ?? Promise.resolve()).then(change);
+    const settled = write.then(() => {}, () => {});
+    this.layerStyleWrites.set(id, settled);
+    try {
+      return await write;
+    } finally {
+      if (this.layerStyleWrites.get(id) === settled) this.layerStyleWrites.delete(id);
+    }
+  }
+
   public async setLayerVisualization(id: string, options: VisualizationOptions): Promise<VisualizationOptions> {
     const request = new SetVisualizationOptionsRequest({ options });
     const applied = await this.mapManager.networkManager.requestManager.setVisualizationOptions(request, id);
@@ -2583,13 +2596,43 @@ class HiCViewAndLayersManager {
     return applied;
   }
 
-  public async refreshRegisteredLayers(): Promise<void> {
+  private pollingLayerStyles = false;
+
+  public async pollRegisteredLayerStyles(): Promise<void> {
+    if (this.pollingLayerStyles || this.layerStyleWrites.size || this.mapManager.isDisposed
+      || !useLayersStore().usesRegisteredRenderer) return;
+    this.pollingLayerStyles = true;
+    try {
+      await this.refreshRegisteredLayers(true);
+    } finally {
+      this.pollingLayerStyles = false;
+    }
+  }
+
+  public async refreshRegisteredLayers(poll = false): Promise<void> {
     const revision = ++this.layerRequestRevision;
     const manager = this.mapManager.networkManager.requestManager;
     try {
       const result = await manager.manageSources({ path: "/sources/list" });
       if (revision !== this.layerRequestRevision || !this.layerStack || !result.sources) return;
-      useLayersStore().setSources(result.sources);
+      const store = useLayersStore();
+      if (poll) {
+        const previous = new Map(store.layers.map(layer => [layer.id, layer]));
+        const changed = result.sources.filter(layer => {
+          const before = previous.get(layer.id);
+          return before && layer.contentVersion === before.contentVersion
+            && layer.visualizationVersion !== before.visualizationVersion;
+        });
+        if (!changed.length) return;
+        const styles = await Promise.all(changed.filter(layer => store.visualization[layer.id]).map(async layer => [
+          layer.id, await manager.getVisualizationOptions(new GetVisualizationOptionsRequest({}), layer.id),
+        ] as const));
+        if (revision !== this.layerRequestRevision || !this.layerStack || this.layerStyleWrites.size) return;
+        for (const [id, options] of styles) store.setVisualization(id, options);
+        store.setStyleRevisions(changed);
+        return;
+      }
+      store.setSources(result.sources);
     } catch (error) {
       if (revision === this.layerRequestRevision && this.layerStack) {
         // Older servers expose only the primary and secondary file slots.
@@ -3427,6 +3470,14 @@ class HiCViewAndLayersManager {
       );
     }
     return layer as Layer<VectorSource>;
+  }
+
+  public reloadLegacyStyle(source: "PRIMARY" | "SECONDARY"): void {
+    const layers = source === "PRIMARY" ? this.layersHolder.primaryHiCDataLayers : this.layersHolder.secondaryHiCDataLayers;
+    for (const layer of [...layers, this.sequenceLayers.get(source)]) {
+      const tiles = layer?.getSource();
+      if (tiles instanceof VersionedXYZContactMapSource) tiles.do_reload(true);
+    }
   }
 
   public reloadTiles(version?: number): void {

@@ -291,6 +291,8 @@ export type SourceLayerResponse = {
   half: LayerHalf;
   assembly: boolean;
   version: number;
+  contentVersion?: number;
+  visualizationVersion?: number;
   capabilities?: ReturnType<typeof parseSourceCapabilities>;
   compatibility?: SecondarySourceCompatibility;
   comparison?: { a: string; b: string; mode: LayerComparisonMode };
