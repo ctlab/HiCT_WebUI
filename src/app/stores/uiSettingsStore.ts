@@ -57,6 +57,10 @@ export const useUiSettingsStore = defineStore("uiSettings", () => {
   >(readStored("hict.files.selections", {}));
   persistRef("hict.files.savedLocations", savedFileLocations);
   persistRef("hict.files.selections", fileSelections);
+  const examplesWithoutCertificateVerification = ref<Record<string, boolean>>(
+    readStored("hict.examples.withoutCertificateVerification", {})
+  );
+  persistRef("hict.examples.withoutCertificateVerification", examplesWithoutCertificateVerification);
   function rememberSavedFile(kind: string, path: string) {
     savedFileLocations.value = { ...savedFileLocations.value, [kind]: path };
   }
@@ -195,6 +199,7 @@ export const useUiSettingsStore = defineStore("uiSettings", () => {
   persistRef("hict.ui.osd.fieldOrder", osdOverlayFieldOrder);
 
   return {
+    examplesWithoutCertificateVerification,
     savedFileLocations,
     rememberSavedFile,
     rememberFileSelection,

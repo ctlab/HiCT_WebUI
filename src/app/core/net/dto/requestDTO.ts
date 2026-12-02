@@ -1222,7 +1222,8 @@ class EmptyBodyRequestDTO extends HiCTAPIRequestDTO<HiCTAPIRequest> {
 
 class StartExampleDownloadRequestDTO extends HiCTAPIRequestDTO<StartExampleDownloadRequest> {
   toDTO(): Record<string, unknown> {
-    return { exampleId: this.entity.options.exampleId };
+    const { exampleId, tlsTrust } = this.entity.options;
+    return tlsTrust === undefined ? { exampleId } : { exampleId, tlsTrust };
   }
 }
 

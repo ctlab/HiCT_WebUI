@@ -459,6 +459,15 @@ const { SequenceAnalysisRequest } = loadTypeScript(
   resolve(projectRoot, "src/app/core/net/api/SequenceAnalysisRequest.ts")
 );
 for (const options of [
+  { exampleId: "example" },
+  { exampleId: "example", tlsTrust: "system" },
+  { exampleId: "example", tlsTrust: "bundled" },
+  { exampleId: "example", tlsTrust: "insecure" },
+]) {
+  const request = new requestClasses.StartExampleDownloadRequest(options);
+  assert.deepEqual(HiCTAPIRequestDTO.toDTOClass(request).toDTO(), options);
+}
+for (const options of [
   { startBp: 2_500_000_000, endBp: 2_500_000_012 },
   { jobId: "repeat-1" },
 ]) {

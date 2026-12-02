@@ -2,6 +2,7 @@ import { BackgroundResultDelivery } from "../../sequence/backgroundResultDeliver
 import {
   BackgroundJobsRequest,
   CancelBackgroundJobRequest,
+  type ExampleTlsTrust,
   RemoteBlastRetrievalRequest,
   type RemoteBlastRetrievalSettings,
 } from "./request";
@@ -521,6 +522,11 @@ export type ExampleDownloadStatus = {
   files: string[];
   skippedOptional: string[];
   allRequiredPresent: boolean;
+  certificateFailure?: {
+    trustMode: ExampleTlsTrust;
+    sha256Pinned: boolean;
+    allFilesPinned: boolean;
+  } | null;
 };
 
 /** State of the job that builds an assembly from a FASTA file alone. */
@@ -1523,10 +1529,11 @@ class RequestManager {
   }
 
   public async startExampleDownload(
-    exampleId: string
+    exampleId: string,
+    tlsTrust?: ExampleTlsTrust,
   ): Promise<ExampleDownloadStatus> {
     return this.sendRequest(
-      new StartExampleDownloadRequest({ exampleId })
+      new StartExampleDownloadRequest({ exampleId, tlsTrust })
     ).then((response) => response.data as ExampleDownloadStatus);
   }
 

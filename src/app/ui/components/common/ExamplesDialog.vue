@@ -58,6 +58,12 @@
               </button>
             </div>
             <template v-else-if="catalog">
+              <div v-if="rememberedInsecure" class="alert alert-warning small d-flex flex-wrap gap-2 align-items-center">
+                <span>Examples are set to download without certificate verification.</span>
+                <button type="button" class="btn btn-outline-secondary btn-sm" @click="setRememberedInsecure(false)">
+                  Use server certificate setting
+                </button>
+              </div>
               <div
                 v-if="catalog.problems.length"
                 id="examples-problems"
@@ -285,54 +291,98 @@
                           >
                         </div>
                         <div v-else>
-                          <p
-                            v-if="
-                              active?.exampleId === example.id &&
-                              active.state === 'FAILED'
-                            "
-                            class="small text-danger mb-1 example-error"
-                            role="alert"
+                          <div
+                            v-if="active?.exampleId === example.id && active.certificateFailure"
+                            class="small"
                           >
-                            {{ active.error }} Partial files are kept, so trying
-                            again resumes.
-                          </p>
-                          <p
-                            v-else-if="
-                              active?.exampleId === example.id &&
-                              active.state === 'CANCELLED'
-                            "
-                            class="small text-muted mb-1"
-                          >
-                            {{ active.message }}
-                          </p>
-                          <button
-                            type="button"
-                            class="btn btn-outline-primary btn-sm example-download"
-                            :disabled="
-                              startingDownload || busyElsewhere(example.id)
-                            "
-                            :title="
-                              busyElsewhere(example.id)
-                                ? 'Another example is downloading'
-                                : undefined
-                            "
-                            @click="
-                              download(
-                                example,
-                                example.openingRecipe.quickStart === true
-                              )
-                            "
-                          >
-                            {{
-                              active?.exampleId === example.id &&
-                              (active.state === "FAILED" ||
-                                active.state === "CANCELLED")
-                                ? "Resume download"
-                                : example.openingRecipe.quickStart
-                                ? "Open example"
-                                : "Download"
-                            }}
-                          </button>
+                            <p class="text-danger mb-1" role="alert">{{ active.error }}</p>
+                            <div v-if="confirmInsecure === example.id" class="alert alert-warning mb-0">
+                              <p class="mb-1">Without certificate verification, someone on the network could read or change downloads.</p>
+                              <p v-if="active.certificateFailure.sha256Pinned" class="mb-1">
+                                This file has a pinned SHA-256. A changed copy will still be rejected.
+                              </p>
+                              <p v-else class="mb-1">
+                                This file has no pinned SHA-256. HiCT cannot confirm that the downloaded copy is the expected file.
+                              </p>
+                              <p v-if="active.certificateFailure.sha256Pinned && !active.certificateFailure.allFilesPinned" class="mb-1">
+                                Some other files in this example have no pinned SHA-256.
+                              </p>
+                              <label class="form-check mb-2">
+                                <input v-model="rememberInsecure" type="checkbox" class="form-check-input" />
+                                Remember for examples
+                              </label>
+                              <div class="d-flex flex-wrap gap-2">
+                                <button type="button" class="btn btn-outline-secondary btn-sm" @click="confirmInsecure = null">
+                                  Cancel
+                                </button>
+                                <button type="button" class="btn btn-outline-danger btn-sm" :disabled="startingDownload"
+                                  @click="retryWithoutVerification(example)">
+                                  Download without verification
+                                </button>
+                              </div>
+                            </div>
+                            <div v-else class="d-flex flex-wrap gap-2">
+                              <button v-if="active.certificateFailure.trustMode !== 'system'" type="button"
+                                class="btn btn-outline-primary btn-sm" :disabled="startingDownload"
+                                @click="download(example, example.openingRecipe.quickStart === true, 'system')">
+                                Use system certificates
+                              </button>
+                              <button type="button" class="btn btn-outline-secondary btn-sm"
+                                @click="rememberInsecure = false; confirmInsecure = example.id">
+                                Download without verification…
+                              </button>
+                            </div>
+                          </div>
+                          <template v-else>
+                            <p
+                              v-if="
+                                active?.exampleId === example.id &&
+                                active.state === 'FAILED'
+                              "
+                              class="small text-danger mb-1 example-error"
+                              role="alert"
+                            >
+                              {{ active.error }} Partial files are kept, so trying
+                              again resumes.
+                            </p>
+                            <p
+                              v-else-if="
+                                active?.exampleId === example.id &&
+                                active.state === 'CANCELLED'
+                              "
+                              class="small text-muted mb-1"
+                            >
+                              {{ active.message }}
+                            </p>
+                            <button
+                              type="button"
+                              class="btn btn-outline-primary btn-sm example-download"
+                              :disabled="
+                                startingDownload || busyElsewhere(example.id)
+                              "
+                              :title="
+                                busyElsewhere(example.id)
+                                  ? 'Another example is downloading'
+                                  : undefined
+                              "
+                              @click="
+                                download(
+                                  example,
+                                  example.openingRecipe.quickStart === true
+                                )
+                              "
+                            >
+                              {{
+                                active?.exampleId === example.id &&
+                                (active.state === "FAILED" ||
+                                  active.state === "CANCELLED")
+                                  ? "Resume download"
+                                  : example.openingRecipe.quickStart
+                                  ? "Open example"
+                                  : "Download"
+                              }}
+                            </button>
+                          </template>
                         </div>
                       </div>
                     </article>
@@ -357,6 +407,8 @@ import type {
 } from "@/app/core/net/api/RequestManager";
 import { useEscDismissableDialog } from "@/app/ui/escapeDialogRegistry";
 import { useBackgroundJobsUiStore } from "@/app/stores/backgroundJobsUiStore";
+import { useUiSettingsStore } from "@/app/stores/uiSettingsStore";
+import type { ExampleTlsTrust } from "@/app/core/net/api/request";
 
 const props = defineProps<{ requests: RequestManager }>();
 const emit = defineEmits<{
@@ -375,6 +427,11 @@ const loadError = ref("");
 const active = ref<ExampleDownloadStatus | null>(null);
 const startingDownload = ref(false);
 const jobsUi = useBackgroundJobsUiStore();
+const settings = useUiSettingsStore();
+const confirmInsecure = ref<string | null>(null);
+const rememberInsecure = ref(false);
+const server = () => props.requests.networkManager.host.replace(/\/+$/, "");
+const rememberedInsecure = computed(() => settings.examplesWithoutCertificateVerification[server()] === true);
 let resumeExampleId = jobsUi.exampleToResumeId;
 jobsUi.exampleToResumeId = null;
 let opener: HTMLElement | null = null;
@@ -458,13 +515,16 @@ function markDownloaded(id: string | null): void {
 
 async function download(
   example: ExampleEntry,
-  openWhenReady = false
+  openWhenReady = false,
+  tlsTrust?: ExampleTlsTrust,
 ): Promise<void> {
   if (startingDownload.value) return;
   ++statusGeneration;
   startingDownload.value = true;
   try {
-    active.value = await props.requests.startExampleDownload(example.id);
+    active.value = await props.requests.startExampleDownload(
+      example.id, tlsTrust ?? (rememberedInsecure.value ? "insecure" : undefined)
+    );
   } catch (error) {
     const server = error as { response?: { data?: { error?: string } } };
     active.value = {
@@ -498,6 +558,16 @@ async function download(
     active.value.state === "READY"
   )
     openExample(example);
+}
+
+function setRememberedInsecure(value: boolean): void {
+  settings.examplesWithoutCertificateVerification[server()] = value;
+}
+
+function retryWithoutVerification(example: ExampleEntry): void {
+  if (rememberInsecure.value) setRememberedInsecure(true);
+  confirmInsecure.value = null;
+  void download(example, example.openingRecipe.quickStart === true, "insecure");
 }
 
 async function cancel(): Promise<void> {

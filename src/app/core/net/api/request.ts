@@ -336,11 +336,16 @@ class ListExamplesRequest implements HiCTAPIRequest {
   requestPath = "/examples/catalog";
 }
 
-/** The client names an example only. The server decides addresses, names and hashes. */
+export type ExampleTlsTrust = "system" | "bundled" | "insecure";
+
+/** The server decides example addresses, names and hashes. */
 class StartExampleDownloadRequest implements HiCTAPIRequest {
   requestPath = "/examples/download/start";
 
-  public constructor(public readonly options: { readonly exampleId: string }) {}
+  public constructor(public readonly options: {
+    readonly exampleId: string;
+    readonly tlsTrust?: ExampleTlsTrust;
+  }) {}
 }
 
 class ExampleDownloadStatusRequest implements HiCTAPIRequest {
