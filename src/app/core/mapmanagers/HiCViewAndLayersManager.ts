@@ -2566,11 +2566,13 @@ class HiCViewAndLayersManager {
     id: string,
     output: import("../net/api/request").LayerPipelineOutput
   ): Promise<Record<string, unknown>> {
-    const config = await this.mapManager.networkManager.requestManager.setRenderPipelineConfig({
-      layerOutput: { id, ...output },
+    return this.writeLayerStyle(id, async () => {
+      const config = await this.mapManager.networkManager.requestManager.setRenderPipelineConfig({
+        layerOutput: { id, ...output },
+      });
+      await this.refreshRegisteredLayers();
+      return config;
     });
-    await this.refreshRegisteredLayers();
-    return config;
   }
 
   private readonly layerStyleWrites = new Map<string, Promise<void>>();

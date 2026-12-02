@@ -624,6 +624,13 @@ let workspaceRestoring = false;
 const workspaceConflict = ref(false);
 let lastWorkspaceSnapshot = "";
 
+function workspaceAutosaveFingerprint(state: WorkspaceState): string {
+  // Opening another layer's controls is local to this window. Save the
+  // selected layer alongside real view changes or an explicit session save.
+  const layerLayout = state.layerLayout && { layers: state.layerLayout.layers };
+  return JSON.stringify({ ...state, layerLayout });
+}
+
 async function persistWorkspace(): Promise<void> {
   const manager = mapManager.value;
   if (
@@ -639,7 +646,7 @@ async function persistWorkspace(): Promise<void> {
   const view = manager.getView();
   if (view.getAnimating() || view.getInteracting()) return;
   const state = captureWorkspace(manager);
-  const snapshot = JSON.stringify(state);
+  const snapshot = workspaceAutosaveFingerprint(state);
   if (snapshot === lastWorkspaceSnapshot) return;
   workspaceSaveInFlight = true;
   try {
@@ -973,7 +980,7 @@ async function adoptSession(
   restoreWorkspace(newManager, workspaceState);
   lastWorkspaceSnapshot = options.fresh
     ? ""
-    : JSON.stringify(captureWorkspace(newManager));
+    : workspaceAutosaveFingerprint(captureWorkspace(newManager));
   workspaceConflict.value = false;
   return newManager;
 }
