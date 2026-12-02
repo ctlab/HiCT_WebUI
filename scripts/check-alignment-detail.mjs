@@ -67,6 +67,7 @@ class Shape {
     Object.assign(this, options);
   }
 }
+const clippedLayers = [];
 const { AlignmentDetailLayer } = load(
   "../src/app/core/mapmanagers/AlignmentDetailLayer.ts",
   {
@@ -80,6 +81,7 @@ const { AlignmentDetailLayer } = load(
     },
     "ol/style": { Style: Shape, Stroke: Shape, Icon: Shape },
     "ol/Observable": { unByKey() {} },
+    "./viewportVectorGeometry": { clipVectorLayer: (layer) => clippedLayers.push(layer) },
     vue: { watch, ref, markRaw },
     "@/app/stores/uiSettingsStore": { useUiSettingsStore: () => settings },
     "../visualization/sequenceLetterMetrics": {
@@ -164,6 +166,7 @@ const manager = {
   registerSequenceRenderer: () => () => {},
 };
 const layer = new AlignmentDetailLayer(manager);
+assert.deepEqual(clippedLayers, [layer.layer]);
 await layer.refresh();
 assert.equal(layer.source.features.length, 0);
 settings.alignmentMinimumLength = 2;
