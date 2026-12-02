@@ -6,7 +6,7 @@ import { unByKey } from "ol/Observable";
 import type { EventsKey } from "ol/events";
 import { Stroke, Style } from "ol/style";
 import { markRaw, ref, watch } from "vue";
-import { sequenceLetterMinimumPixels } from "../visualization/sequenceLetterMetrics";
+import { sequenceLetterLayout } from "../visualization/sequenceLetterMetrics";
 import type { ContactMapManager } from "./ContactMapManager";
 import type { AlignmentDetailSegment } from "../net/api/RequestManager";
 import { SequenceAnalysisRequest } from "../net/api/SequenceAnalysisRequest";
@@ -88,8 +88,7 @@ export class AlignmentDetailLayer {
       !this.settings.automaticAlignmentEnabled ||
       !api.hasLinkedFasta ||
       api.sequenceViewReadOnly ||
-      1 / bpPerPixel <
-        sequenceLetterMinimumPixels() * (this.source.isEmpty() ? 1 : 0.9)
+      !sequenceLetterLayout(1 / bpPerPixel, this.state.visible.value).show
     ) {
       this.clear();
       return;

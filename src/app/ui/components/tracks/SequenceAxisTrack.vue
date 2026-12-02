@@ -59,10 +59,7 @@
   </FloatingTrackTooltip>
 </template>
 <script setup lang="ts">
-import {
-  SEQUENCE_LETTER_FONT,
-  sequenceLetterMinimumPixels,
-} from "@/app/core/visualization/sequenceLetterMetrics";
+import { sequenceLetterLayout } from "@/app/core/visualization/sequenceLetterMetrics";
 
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import {
@@ -580,14 +577,7 @@ function setVisible(value: boolean) {
 }
 // Letters appear once a base is wide enough for its widest glyph and stay until it is clearly
 // too narrow, so a zoom that hovers at the limit does not make the strip flicker.
-const LETTER_FONT = SEQUENCE_LETTER_FONT;
 let lettersShown = false;
-/** `bpPerCssPixel` is the span of one CSS pixel on the sequence axis. */
-function lettersFit(bpPerCssPixel: number): boolean {
-  if (!(bpPerCssPixel > 0)) return false;
-  const needed = sequenceLetterMinimumPixels();
-  return 1 / bpPerCssPixel >= needed * (lettersShown ? 0.9 : 1);
-}
 /** Many events (center, resolution, moveend) fire per frame: coalesce them into one render pass. */
 function schedule() {
   if (disposed || frame !== undefined || props.mapManager?.isExporting) return;
@@ -615,13 +605,15 @@ function onRenderComplete() {
   const horizontal = props.axis === "horizontal";
   const width = horizontal ? size[0] : stripSize.value;
   const height = horizontal ? stripSize.value : size[1];
-  if (target.width !== width || target.height !== height) schedule();
+  const ratio = window.devicePixelRatio || 1;
+  if (target.width !== Math.round(width * ratio) || target.height !== Math.round(height * ratio)) schedule();
 }
 /** Pin a reading-direction arrow to the leading edge of each strand row. */
 function drawStrandMarkers(
   context: CanvasRenderingContext2D,
   rows: ReturnType<typeof strandRows>,
-  horizontal: boolean
+  horizontal: boolean,
+  length: number
 ) {
   context.save();
   context.font = "bold 13px 'HiCT Sans', sans-serif";
@@ -650,13 +642,13 @@ function drawStrandMarkers(
     context.strokeStyle = "#e2e8f0";
     context.beginPath();
     context.moveTo(0, rows[0].end);
-    context.lineTo(context.canvas.width, rows[0].end);
+    context.lineTo(length, rows[0].end);
     context.stroke();
   } else {
     context.strokeStyle = "#e2e8f0";
     context.beginPath();
     context.moveTo(rows[0].end, 0);
-    context.lineTo(rows[0].end, context.canvas.height);
+    context.lineTo(rows[0].end, length);
     context.stroke();
   }
   context.restore();
@@ -672,10 +664,10 @@ async function render(id: number, allowFetch = true) {
   const scale = descriptor.pixelResolution,
     resolution = descriptor.bpResolution;
   const screenResolution = view.getResolution();
+  const layout = sequenceLetterLayout(screenResolution ? scale / (screenResolution * resolution) : 0, lettersShown);
   if (
     !manager.networkManager.requestManager.hasLinkedFasta ||
-    !screenResolution ||
-    !lettersFit((screenResolution * resolution) / scale)
+    !layout.show
   ) {
     lettersShown = false;
     setVisible(false);
@@ -723,9 +715,11 @@ async function render(id: number, allowFetch = true) {
         : undefined;
     const horizontal = props.axis === "horizontal";
     const length = map.getSize()?.[horizontal ? 0 : 1] ?? 1;
+    if (length <= 0) return;
     const thickness = stripSize.value;
-    target.width = horizontal ? length : thickness;
-    target.height = horizontal ? thickness : length;
+    const width = horizontal ? length : thickness;
+    const height = horizontal ? thickness : length;
+    const ratio = window.devicePixelRatio || 1;
     setVisible(true);
     if (!response && !allowFetch) {
       renderedBases = [];
@@ -784,12 +778,20 @@ async function render(id: number, allowFetch = true) {
     renderedBoundaries = [];
     target.dataset.startBp = String(start);
     target.dataset.endBp = String(end);
+    target.dataset.letterFont = layout.font;
+    target.dataset.letterFontPx = String(layout.fontPx);
+    target.dataset.letterThreshold = String(layout.threshold);
+    const backingWidth = Math.max(1, Math.round(width * ratio));
+    const backingHeight = Math.max(1, Math.round(height * ratio));
+    if (target.width !== backingWidth) target.width = backingWidth;
+    if (target.height !== backingHeight) target.height = backingHeight;
     const context = target.getContext("2d")!;
+    context.setTransform(backingWidth / width, 0, 0, backingHeight / height, 0, 0);
     context.fillStyle = "white";
-    context.fillRect(0, 0, target.width, target.height);
+    context.fillRect(0, 0, width, height);
     const rows = strandRows(settings.sequenceShowReverseStrand);
     renderedRows = rows;
-    context.font = LETTER_FONT;
+    context.font = layout.font;
     context.textAlign = "center";
     context.textBaseline = "middle";
     for (const region of response) {
@@ -936,7 +938,7 @@ async function render(id: number, allowFetch = true) {
       drawBoundary(borders.startBP, tracks.scaffoldBordersTrack);
       drawBoundary(borders.endBP, tracks.scaffoldBordersTrack);
     }
-    if (rows.length > 1) drawStrandMarkers(context, rows, horizontal);
+    if (rows.length > 1) drawStrandMarkers(context, rows, horizontal, length);
     // Exposes what is drawn, for assistive tools and the acceptance checks.
     target.dataset.bases = renderedBases.map((entry) => entry.base).join("");
     target.dataset.firstBp = renderedBases.length

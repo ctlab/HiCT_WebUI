@@ -85,7 +85,7 @@ const { AlignmentDetailLayer } = load(
     vue: { watch, ref, markRaw },
     "@/app/stores/uiSettingsStore": { useUiSettingsStore: () => settings },
     "../visualization/sequenceLetterMetrics": {
-      sequenceLetterMinimumPixels: () => 10,
+      sequenceLetterLayout: (px, visible) => ({ show: px >= (visible ? 5.4 : 6) }),
     },
     "../visualization/alignmentMarkers": markers,
     "../visualization/alignmentRunGeometry": load(

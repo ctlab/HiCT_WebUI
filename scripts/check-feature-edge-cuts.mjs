@@ -182,7 +182,7 @@ const { LinearTrackManager } = load(
   "../src/app/core/mapmanagers/LinearTrackManager.ts",
   {
     "../visualization/sequenceLetterMetrics": {
-      sequenceLetterMinimumPixels: () => 16,
+      sequenceLetterLayout: () => ({ threshold: 6 }),
     },
   }
 );
@@ -210,7 +210,7 @@ const { LinearTrackManager } = load(
   assert.equal(restored[0].resolution, 0.02);
   assert.deepEqual(Array.from(restored[0].centerBp), [1049.5, 1049.5]);
   tracks.zoomToFeature(feature);
-  assert.equal(restored[1].resolution, 0.01 / (16 * 1.1));
+  assert.equal(restored[1].resolution, 0.01 / (6 * 1.01));
   assert.deepEqual(Array.from(restored[1].centerBp), [1049.5, 1049.5]);
   assert.equal(restored[1].rotation, 0.1);
   tracks.mapManager.networkManager.requestManager.hasLinkedFasta = false;

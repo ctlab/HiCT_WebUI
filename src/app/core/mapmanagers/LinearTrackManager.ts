@@ -39,7 +39,7 @@ import type {
   TrackSummaryResponse,
   TracksPrecomputeStatusResponse,
 } from "@/app/core/net/api/response";
-import { sequenceLetterMinimumPixels } from "../visualization/sequenceLetterMetrics";
+import { sequenceLetterLayout } from "../visualization/sequenceLetterMetrics";
 import {
   DEFAULT_STRAND_COLORS,
   drawChevrons,
@@ -906,7 +906,7 @@ class LinearTrackManager {
     const finestPixel = layers.getPixelResolutionForBpResolution(finest);
     if (finestPixel === undefined) return;
     const worldPerBase = finestPixel / finest;
-    const resolution = worldPerBase / (sequenceLetterMinimumPixels() * 1.1);
+    const resolution = worldPerBase / (sequenceLetterLayout(0).threshold * 1.01);
     const midpoint = (entry.startBp + entry.endBp) / 2;
     if (![resolution, midpoint].every(Number.isFinite) || resolution <= 0)
       return;
