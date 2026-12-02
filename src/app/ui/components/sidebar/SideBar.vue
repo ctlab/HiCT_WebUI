@@ -1144,6 +1144,11 @@ function selectVisualizationSource(source: "PRIMARY" | "SECONDARY"): void {
   overflow: hidden;
 }
 
+.sidebar :deep(.hict-layers-head) {
+  min-height: 46px;
+  padding-left: 30px;
+}
+
 #layers-block {
   /* layers */
 

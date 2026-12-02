@@ -26,18 +26,20 @@
         <label>
           Lower
           <span class="threshold-field-row">
-            <input :value="numberField(lower)" aria-label="Lower signal threshold" type="number" step="any"
+            <input :value="thresholdField('lower', lower)" aria-label="Lower signal threshold" type="number" step="any"
               :aria-invalid="!validRange || undefined" class="form-control form-control-sm"
-              @input="thresholdInput('lower', $event)" @keydown="numberKey" @blur="interaction.end('text')" />
+              @focus="focusedThreshold = 'lower'" @input="thresholdInput('lower', $event)"
+              @keydown="numberKey" @blur="finishThresholdEdit" />
             <span class="threshold-swatch" :style="{ background: stops[0].color.RGBA }" aria-hidden="true"></span>
           </span>
         </label>
         <label>
           Upper
           <span class="threshold-field-row">
-            <input :value="numberField(upper)" aria-label="Upper signal threshold" type="number" step="any"
+            <input :value="thresholdField('upper', upper)" aria-label="Upper signal threshold" type="number" step="any"
               :aria-invalid="!validRange || undefined" class="form-control form-control-sm"
-              @input="thresholdInput('upper', $event)" @keydown="numberKey" @blur="interaction.end('text')" />
+              @focus="focusedThreshold = 'upper'" @input="thresholdInput('upper', $event)"
+              @keydown="numberKey" @blur="finishThresholdEdit" />
             <span class="threshold-swatch" :style="{ background: stops[stops.length - 1].color.RGBA }" aria-hidden="true"></span>
           </span>
         </label>
@@ -342,7 +344,17 @@ const interaction = visualizationInteraction(
 );
 
 const numberField = (value: number) => Number.isFinite(value) ? value : "";
-function thresholdInput(side: "lower" | "upper", event: Event) {
+type Threshold = "lower" | "upper";
+const focusedThreshold = ref<Threshold>();
+function thresholdField(side: Threshold, value: number) {
+  if (!Number.isFinite(value)) return "";
+  return focusedThreshold.value === side ? value : Number(value.toPrecision(4));
+}
+function finishThresholdEdit() {
+  interaction.end("text");
+  focusedThreshold.value = undefined;
+}
+function thresholdInput(side: Threshold, event: Event) {
   numberInput(side === "lower" ? lower : upper, event);
 }
 function logBaseInput(event: Event) { numberInput(logBase, event); }
@@ -791,7 +803,7 @@ function loadPreset(event: Event) {
 .layer-write-failure { color: var(--bs-danger-text-emphasis); }
 .invalid-range { color:var(--bs-danger-text-emphasis); }
 .layer-settings { display:flex; flex-direction:column; gap:9px; padding:8px 12px; color:#344054; font-size:13px; }
-.hict-layer-settings-head { display:flex; align-items:center; gap:8px; font-size:12.5px; color:#475467; background:#f9fafb; border:1px solid #eaecf0; border-radius:8px; padding:7px 9px; }
+.hict-layer-settings-head { display:flex; align-items:center; gap:8px; white-space:nowrap; font-size:12.5px; color:#475467; background:#f9fafb; border:1px solid #eaecf0; border-radius:8px; padding:7px 9px; }
 .hict-layer-settings-head .sw { width:14px; height:14px; flex:0 0 14px; border-radius:3px; border:1px solid #344054; }
 .hict-layer-settings-head b { color:#1d2939; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; }
 .hict-place { display:inline-flex; border:1px solid #d0d5dd; border-radius:6px; overflow:hidden; }
