@@ -127,10 +127,10 @@ class VersionedXYZContactMapSource extends XYZ {
   }
 
   public backingPixelRatio(deviceRatio: number, viewResolution: number): number {
-    // At this zoom a CSS pixel is already much smaller than a matrix cell.
-    // Avoid the extra canvas raster work while keeping figure capture at full DPI.
+    // A CSS-pixel canvas still samples every source pixel at these zoom levels.
+    // Keep device-pixel sampling for smaller cells and for figure capture.
     const cellSize = this.getTileGrid()?.getResolution(0) ?? 0;
-    return deviceRatio > 1 && cellSize >= viewResolution * 4 &&
+    return deviceRatio > 1 && cellSize >= viewResolution &&
       !this.layersManager.figureRenderCaptureId && !this.layersManager.mapManager.isExporting
       ? 1 : deviceRatio;
   }
