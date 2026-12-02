@@ -29,9 +29,13 @@
             </div>
             <label for="layer-opacity-value">Opacity</label>
             <div class="d-flex gap-2 align-items-center">
-              <input v-model.number="percent" type="range" class="form-range" min="0" max="100" aria-label="Opacity slider" />
+              <input :value="percent" type="range" class="form-range" min="0" max="100" aria-label="Opacity slider"
+                data-visualization-gesture @pointerdown="opacity.start('pointer')" @pointerup="opacity.end('pointer')"
+                @pointercancel="opacity.cancel('pointer')" @input="setOpacity($event, 'pointer')" @keydown="opacityKey" />
               <div class="input-group opacity-field">
-                <input id="layer-opacity-value" v-model.number="percent" type="number" class="form-control" min="0" max="100" />
+                <input id="layer-opacity-value" :value="Number.isFinite(percent) ? percent : ''" type="number"
+                  class="form-control" min="0" max="100" data-visualization-gesture
+                  @input="setOpacity($event, 'text')" @keydown="opacityKey" @blur="opacity.end('text')" />
                 <span class="input-group-text">%</span>
               </div>
             </div>
@@ -64,7 +68,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from "vue";
+import { onBeforeUnmount, reactive, ref, watch } from "vue";
+import { visualizationInteraction } from "@/app/core/visualization/visualizationInteraction";
 import type { DataLayer } from "@/app/stores/layersStore";
 import { useModalFocus } from "@/app/ui/modalFocus";
 import { useEscDismissableDialog } from "@/app/ui/escapeDialogRegistry";
@@ -83,10 +88,35 @@ useModalFocus(root);
 useEscDismissableDialog({ priority: 1000, isOpen: () => true, requestClose: () => emit("cancel") });
 const draft = reactive({ ...props.layer });
 const assembly = ref(props.layer.assembly);
-const percent = computed({
-  get: () => Math.round(draft.opacity * 100),
-  set: (value: number) => { if (Number.isFinite(value)) draft.opacity = Math.max(0, Math.min(100, value)) / 100; },
-});
+const percent = ref(Math.round(draft.opacity * 100));
+const opacity = visualizationInteraction(
+  () => percent.value,
+  value => { percent.value = value; },
+  () => {
+    const value = Number.isFinite(percent.value) ? percent.value : draft.opacity * 100;
+    percent.value = Math.max(0, Math.min(100, value));
+    draft.opacity = percent.value / 100;
+  },
+);
+function setOpacity(event: Event, kind: "pointer" | "text"): void {
+  if (kind === "text" && opacity.active !== "keyboard") opacity.start("text");
+  percent.value = (event.target as HTMLInputElement).valueAsNumber;
+  opacity.change();
+}
+function opacityKey(event: KeyboardEvent): void {
+  if (event.key === "Escape" && opacity.active) {
+    opacity.cancel();
+    event.preventDefault();
+    event.stopPropagation();
+  } else if (event.key === "Enter") {
+    opacity.end("text");
+    event.preventDefault();
+  } else if (event.key.startsWith("Arrow")) {
+    opacity.start("keyboard");
+    opacity.end("keyboard");
+  }
+}
+onBeforeUnmount(() => opacity.cancel());
 watch(draft, () => emit("preview", { ...draft }));
 async function copyPath() {
   if (!props.layer.path) return;

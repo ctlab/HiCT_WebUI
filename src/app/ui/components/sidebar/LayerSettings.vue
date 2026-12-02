@@ -290,6 +290,7 @@ const opacityInteraction = visualizationInteraction(
   () => percent.value,
   value => { percent.value = value; },
   () => stack.update(props.layer.id, { opacity: percent.value / 100 }),
+  pending => props.manager.visualizationManager.trackVisualizationChange(pending),
 );
 watch(() => props.layer.opacity, value => {
   if (!opacityInteraction.active) percent.value = Math.round(value * 100);
@@ -337,6 +338,7 @@ const interaction = visualizationInteraction(
     updatedStops.value = state.updatedStops;
   },
   () => apply(),
+  pending => props.manager.visualizationManager.trackVisualizationChange(pending),
 );
 
 const numberField = (value: number) => Number.isFinite(value) ? value : "";
@@ -752,7 +754,8 @@ async function resetPipeline() {
   catch (error) { reportFailure("Reset to standard", error); }
 }
 
-function savePreset() {
+async function savePreset() {
+  await props.manager.visualizationManager.waitForPendingOptionRequests();
   const value = options.value;
   const name = presetName.value.trim();
   if (!value || !name) return;

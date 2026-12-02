@@ -581,17 +581,17 @@ class VisualizationManager {
     this.drafts.acknowledge(context, revision, fields);
   }
 
+  public trackVisualizationChange(pending: Promise<unknown>): void {
+    this.trackOptionRequest(pending);
+  }
+
   public commitVisualizationDraft(patch: VisualizationDraft): Promise<VisualizationOptions> {
     const context = this.captureVisualizationContext();
     this.recordVisualizationDraft(context, patch);
-    const revision = this.drafts.revision(context);
-    return this.queueVisualizationApplication(context).then(options => {
+    return this.queueVisualizationApplication(context, undefined, patch).then(options => {
       if (!this.mapManager.isDisposed)
         this.peerStyles?.postMessage({ source: context.source, filename: this.mapManager.getOptions().filename });
       return options;
-    }).catch(error => {
-      this.acknowledgeVisualizationDraft(context, revision);
-      throw error;
     });
   }
 
@@ -617,7 +617,8 @@ class VisualizationManager {
 
   private runVisualizationMutation<T>(
     context: VisualizationContext,
-    work: () => Promise<T>
+    work: () => Promise<T>,
+    onFailure?: () => void
   ): Promise<T> {
     this.visualizationOptionsStore.pendingVisualizationMutations++;
     const request = this.mutationTail
@@ -631,6 +632,9 @@ class VisualizationManager {
         this.mutationContext = context;
         try {
           return await work();
+        } catch (error) {
+          onFailure?.();
+          throw error;
         } finally {
           this.mutationContext = undefined;
           ++this.visualizationOptionsLoadGeneration;
@@ -716,9 +720,10 @@ class VisualizationManager {
 
   private queueVisualizationApplication(
     context: VisualizationContext,
-    fallback?: VisualizationOptions
+    fallback?: VisualizationOptions,
+    committed?: VisualizationDraft
   ): Promise<VisualizationOptions> {
-    const patch = this.drafts.read(context),
+    const patch = committed ?? this.drafts.read(context),
       revision = this.drafts.revision(context);
     if (!fallback && !Object.keys(patch).length)
       return Promise.resolve(
@@ -729,7 +734,7 @@ class VisualizationManager {
     this.latestApplications.set(key, ticket);
     return this.runVisualizationMutation(context, async () => {
       const fresh = await this.freshVisualizationOptions(context);
-      if (this.latestApplications.get(key) !== ticket) return fresh;
+      if (!committed && this.latestApplications.get(key) !== ticket) return fresh;
       if (
         context.source === "PRIMARY" &&
         fresh.signalDisplayMode !== context.mode
@@ -755,7 +760,7 @@ class VisualizationManager {
       }
       this.acknowledgeVisualizationDraft(context, revision);
       return result;
-    });
+    }, committed ? () => this.acknowledgeVisualizationDraft(context, revision) : undefined);
   }
 
   public fetchVisualizationOptions(): Promise<VisualizationOptions> {
@@ -1886,6 +1891,7 @@ class VisualizationManager {
       this.normalizationFits.clear();
       this.projectVisualizationOptions(result, context);
       await this.mapManager.reloadTilesFromBackend();
+      this.notifyAppliedPreset(context, result);
       return result;
     });
   }
@@ -1911,8 +1917,15 @@ class VisualizationManager {
       const result = await this.applyVisualizationSnapshot(context, next);
       this.normalizationFits.delete(visualizationContextKey(context));
       this.acknowledgeVisualizationDraft(context, revision);
+      this.notifyAppliedPreset(context, result);
       return result;
     });
+  }
+
+  private notifyAppliedPreset(context: VisualizationContext, options: VisualizationOptions): void {
+    window.dispatchEvent(new CustomEvent("hict:visualization-preset-applied", {
+      detail: { manager: this.mapManager, context, colormap: options.colormap },
+    }));
   }
 
   private validVisualizationRange(

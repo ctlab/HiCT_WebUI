@@ -5,17 +5,26 @@ export function visualizationInteraction<S>(
   snapshot: () => S,
   restore: (snapshot: S) => void,
   apply: () => void,
+  trackKeyboard?: (pending: Promise<void>) => void,
 ) {
   let gesture: { kind: VisualizationGesture; original: S; changed: boolean } | undefined;
   let idle: ReturnType<typeof setTimeout> | undefined;
+  let keyboardDone: (() => void) | undefined;
 
   function clearIdle() {
     if (idle !== undefined) clearTimeout(idle);
     idle = undefined;
   }
 
+  function finishKeyboard() {
+    keyboardDone?.();
+    keyboardDone = undefined;
+  }
+
   function start(kind: VisualizationGesture) {
+    if (gesture?.kind === "pointer" && kind !== "pointer") return;
     clearIdle();
+    if (kind !== "keyboard") finishKeyboard();
     if (gesture) gesture.kind = kind;
     else gesture = { kind, original: snapshot(), changed: false };
   }
@@ -30,13 +39,19 @@ export function visualizationInteraction<S>(
     const changed = gesture.changed;
     clearIdle();
     gesture = undefined;
-    if (changed) apply();
+    try {
+      if (changed) apply();
+    } finally {
+      finishKeyboard();
+    }
   }
 
   function end(kind: VisualizationGesture) {
     if (gesture?.kind !== kind) return;
     if (kind === "keyboard") {
       clearIdle();
+      if (trackKeyboard && !keyboardDone)
+        trackKeyboard(new Promise<void>(resolve => { keyboardDone = resolve; }));
       idle = setTimeout(() => commit(kind), 400);
     } else commit(kind);
   }
@@ -47,6 +62,7 @@ export function visualizationInteraction<S>(
     clearIdle();
     gesture = undefined;
     restore(original);
+    finishKeyboard();
   }
 
   return { start, change, end, cancel, get active() { return gesture?.kind; } };

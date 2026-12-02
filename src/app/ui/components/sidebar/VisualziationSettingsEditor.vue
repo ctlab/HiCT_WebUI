@@ -344,7 +344,7 @@
         <template v-else-if="!pendingExactRange && !rangeScanning && !pendingWeightPolicy">
           <span>Changes apply immediately</span>
           <button v-if="baselineGradient" type="button" class="btn btn-sm btn-link" @click="revertGradient">Revert</button>
-          <button type="button" class="btn btn-sm btn-link" @click="setColorGamma(1)">Reset</button>
+          <button type="button" class="btn btn-sm btn-link" aria-label="Reset colors" @click="setColorGamma(1)">Reset</button>
         </template>
       </div>
     </div>
@@ -555,11 +555,11 @@ const interaction = visualizationInteraction(
     pendingDraft = {};
     if (Object.keys(patch).length) submitDraft(patch);
   },
+  pending => props.mapManager?.visualizationManager.trackVisualizationChange(pending),
 );
 
 watch(appliedColormap, gradient => {
   if (!interaction.active) colormap.value = gradient;
-  if (!baselineGradient.value && gradient instanceof SimpleLinearGradient) baselineGradient.value = gradient;
 }, { immediate: true });
 
 function submitDraft(patch: VisualizationDraft): void {
@@ -1110,7 +1110,14 @@ watch(
   }
 );
 
+function rememberPresetBaseline(event: Event): void {
+  const { manager, context, colormap: gradient } = (event as CustomEvent).detail;
+  if (manager === props.mapManager && context.source === selectedLegacySource.value
+    && gradient instanceof SimpleLinearGradient) baselineGradient.value = gradient;
+}
+
 onMounted(() => {
+  window.addEventListener("hict:visualization-preset-applied", rememberPresetBaseline);
   window.addEventListener("hict:render-pipeline-changed", onPipelineChanged);
   if (props.mapManager && !props.mapManager.isDisposed) {
     registerSignalRangeCallback(props.mapManager);
@@ -1121,6 +1128,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   cancelAdjustment();
+  window.removeEventListener("hict:visualization-preset-applied", rememberPresetBaseline);
   window.removeEventListener("hict:render-pipeline-changed", onPipelineChanged);
   rangeMap?.getMap().un("moveend", onViewportRangeChanged);
   rangeMap?.getMap().un("rendercomplete", onViewportRangeChanged);
@@ -1194,6 +1202,7 @@ async function loadOptionsForActiveSource(): Promise<void> {
     if (manager !== viewMap || domainContext !== rangeDomainContext) {
       viewMap = manager;
       rangeDomainContext = domainContext;
+      baselineGradient.value = appliedColormap.value instanceof SimpleLinearGradient ? appliedColormap.value : undefined;
       adjustingView.value = undefined;
       manualView.value = histogramViewsByMap.get(manager)?.get(domainContext);
       useFullLoadedBounds.value = false;

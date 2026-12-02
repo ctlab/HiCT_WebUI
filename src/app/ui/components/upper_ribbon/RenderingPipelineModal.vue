@@ -42,6 +42,7 @@
             <button
               type="button"
               class="btn btn-sm btn-outline-secondary ms-auto me-2 d-flex align-items-center gap-1"
+              :disabled="!previewMode && previewDisabled"
               @click="togglePreviewMode"
             >
               <i
@@ -234,7 +235,7 @@
             </button>
             <button
               class="btn btn-outline-primary"
-              :disabled="saving || loading || previewing || oeBusy"
+              :disabled="previewDisabled"
               @click="previewConfig"
             >
               <span
@@ -243,7 +244,11 @@
               ></span>
               Preview
             </button>
+            <DeferredVisualizationChange v-if="editorTarget === 'observed' && (graphPending || saving)"
+              :computing="saving" :disabled="loading || previewing"
+              @apply="saveConfig" @revert="loadConfig" />
             <button
+              v-if="editorTarget === 'oe'"
               class="btn btn-primary"
               :disabled="saving || loading || previewing || oeBusy"
               @click="saveConfig"
@@ -268,6 +273,7 @@
 </template>
 
 <script setup lang="ts">
+import DeferredVisualizationChange from "../common/DeferredVisualizationChange.vue";
 import AdvancedSection from "../common/AdvancedSection.vue";
 import { saveFileWithNotice } from "@/app/ui/fileSaveNotice";
 import { pipelineEditorStorageKey } from "@/app/core/visualization/renderPipelinePreset";
@@ -519,6 +525,25 @@ const graphCanvasRef = ref<HTMLCanvasElement | null>(null);
 const importInputRef = ref<HTMLInputElement | null>(null);
 const trackOptions = ref<TrackSummaryResponse[]>([]);
 const pendingVisualizationSync = ref(false);
+const graphPending = ref(false);
+const previewDisabled = computed(() =>
+  saving.value || loading.value || previewing.value || oeBusy.value ||
+  (editorTarget.value === "observed" && graphPending.value)
+);
+let deferredCheckScheduled = false;
+function refreshGraphPending(): void {
+  if (deferredCheckScheduled) return;
+  deferredCheckScheduled = true;
+  queueMicrotask(() => {
+    deferredCheckScheduled = false;
+    try {
+      graphPending.value = !!graph && observedDraftChanged();
+    } catch {
+      graphPending.value = true;
+    }
+  });
+}
+watch([enabled, swapUpperLower], refreshGraphPending);
 const previewSnapshot = ref<{
   enabled: boolean;
   swapUpperLower: boolean;
@@ -2274,6 +2299,8 @@ const initializeGraph = (): void => {
   (graphCanvas as unknown as { show_info: boolean }).show_info = false;
   graphCanvas.background_image = "";
   graph.onNodeAdded = (node: LGraphNode) => stylePipelineNode(node);
+  // LiteGraph emits on_change for edits made by its canvas and node widgets.
+  (graph as LGraph & { on_change?: () => void }).on_change = refreshGraphPending;
   applyGraphTheme();
   graphCanvas.ds.scale = 0.9;
   createSinkNodes();
@@ -2934,6 +2961,7 @@ const buildGraphFromExpressions = (
     restoreGraphViewport();
   }
   graphCanvas?.draw(true, true);
+  refreshGraphPending();
 };
 
 const expressionFromNode = (
@@ -3409,6 +3437,7 @@ const persistConfig = async (
   );
   loadedObservedEnabled = enabled.value;
   loadedObservedSwap = swapUpperLower.value;
+  refreshGraphPending();
   rememberEditorState();
   if (reloadTiles) {
     await manager.reloadTilesFromBackend();
@@ -3506,23 +3535,7 @@ const dismissModal = async (): Promise<void> => {
   previewMode.value = false;
   cleanupColorPicker();
   cleanupContextMenus();
-  if (!loading.value && !saving.value) {
-    try {
-      if (graph && observedDraftChanged()) {
-        await persistConfig(false);
-      } else if (previewSnapshot.value) {
-        const manager = ensureMapManager();
-        await manager.networkManager.requestManager.setRenderPipelineConfig({
-          enabled: previewSnapshot.value.enabled,
-          swapUpperLower: previewSnapshot.value.swapUpperLower,
-          upperExpression: previewSnapshot.value.upperExpression,
-          lowerExpression: previewSnapshot.value.lowerExpression,
-        });
-      }
-    } catch (error) {
-      console.debug("Failed to persist rendering pipeline on close", error);
-    }
-  }
+  rememberEditorState();
   destroyGraphRuntime();
   emit("dismissed");
 };
@@ -3545,6 +3558,7 @@ const togglePreviewMode = (): void => {
 };
 
 const previewConfig = async (): Promise<void> => {
+  if (previewDisabled.value) return;
   if (editorTarget.value === "oe") {
     if (await runOeAction(() => oeEditor.value!.apply()))
       previewMode.value = true;
@@ -3561,7 +3575,7 @@ const previewConfig = async (): Promise<void> => {
       upperExpression: expressionFromSink("UPPER"),
       lowerExpression: expressionFromSink("LOWER"),
     };
-    await persistConfig(true);
+    rememberEditorState();
     previewMode.value = true;
     graphCanvas?.stopRendering();
   } catch (error) {
@@ -3652,6 +3666,7 @@ const loadConfig = async (): Promise<void> => {
       /* Stale editor state must never replace newer server expressions. */
     }
     if (!restored) buildGraphFromExpressions(upperExpression, lowerExpression);
+    refreshGraphPending();
   } catch (error) {
     reportFailure("Load pipeline", error);
   } finally {
@@ -3688,7 +3703,6 @@ const resetConfig = async (): Promise<void> => {
     const manager = ensureMapManager();
     const response =
       await manager.networkManager.requestManager.resetRenderPipelineConfig();
-    lastServerSignature = "";
     try {
       sessionStorage.removeItem(editorStateKey());
     } catch {
@@ -3696,10 +3710,13 @@ const resetConfig = async (): Promise<void> => {
     }
     enabled.value = Boolean(response.enabled ?? false);
     swapUpperLower.value = Boolean(response.swapUpperLower ?? false);
-    buildGraphFromExpressions(
-      parseExpression(response.upperExpression ?? response.upper),
-      parseExpression(response.lowerExpression ?? response.lower)
-    );
+    const upper = parseExpression(response.upperExpression ?? response.upper);
+    const lower = parseExpression(response.lowerExpression ?? response.lower);
+    loadedObservedEnabled = enabled.value;
+    loadedObservedSwap = swapUpperLower.value;
+    lastServerSignature = expressionPairSignature(upper, lower);
+    buildGraphFromExpressions(upper, lower);
+    refreshGraphPending();
     await manager.reloadTilesFromBackend();
     toast.success("Rendering pipeline reset");
   } catch (error) {

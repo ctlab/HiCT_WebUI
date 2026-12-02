@@ -2579,6 +2579,7 @@ class HiCViewAndLayersManager {
     const write = (this.layerStyleWrites.get(id) ?? Promise.resolve()).then(change);
     const settled = write.then(() => {}, () => {});
     this.layerStyleWrites.set(id, settled);
+    this.mapManager.visualizationManager.trackVisualizationChange(settled);
     try {
       return await write;
     } finally {
