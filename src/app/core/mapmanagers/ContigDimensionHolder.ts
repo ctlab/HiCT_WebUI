@@ -30,7 +30,7 @@ import { markRaw, toRaw } from "vue";
 
 export default class ContigDimensionHolder {
   public contig_count = 0;
-  public readonly contigIdToOrd: number[] = markRaw([]);
+  private contigOrder: number[] = markRaw([]);
   public readonly resolutions: number[] = markRaw([]);
 
   public contigDescriptors: ContigDescriptor[] = [];
@@ -41,6 +41,10 @@ export default class ContigDimensionHolder {
   private sequenceCoordinates = false;
   private nativeCoordinates?: ContigDimensionHolder;
   private sequencePreview?: ContigDimensionHolder;
+
+  public get contigIdToOrd(): number[] {
+    return this.contigOrder;
+  }
 
   public get usesSequenceCoordinates(): boolean {
     return this.sequenceCoordinates;
@@ -55,18 +59,51 @@ export default class ContigDimensionHolder {
   public getSequenceCoordinates(): ContigDimensionHolder {
     if (this.sequenceCoordinates) return this;
     if (!this.sequencePreview) {
-      this.sequencePreview = markRaw(
-        new ContigDimensionHolder(this.sourceDescriptors)
-      );
-      this.sequencePreview.setSequenceCoordinates(true);
+      const native = markRaw(new ContigDimensionHolder(this.sourceDescriptors));
+      const sequence = markRaw(new ContigDimensionHolder(undefined));
+      sequence.sequenceCoordinates = true;
+      sequence.sourceDescriptors = native.sourceDescriptors;
+      sequence.nativeCoordinates = native;
+      sequence.useCoordinateLayout(native);
+      sequence.contigDescriptors = markRaw(sequence.displayDescriptors(this.sourceDescriptors));
+      if (sequence.contig_count) {
+        if (!sequence.nativeResolutions.has(1)) sequence.resolutions.push(1);
+        sequence.nativeResolutions.add(1);
+        sequence.prefix_sum_bins = markRaw(new Map(native.prefix_sum_bins).set(1, native.prefix_sum_bp));
+        sequence.prefix_sum_px = markRaw(new Map(native.prefix_sum_px).set(1, native.prefix_sum_bp));
+      }
+      this.sequencePreview = sequence;
     }
     return this.sequencePreview;
   }
 
   public setSequenceCoordinates(enabled: boolean): void {
     if (enabled === this.sequenceCoordinates) return;
+    const prepared = enabled ? this.getSequenceCoordinates() : this.nativeCoordinates;
     this.sequenceCoordinates = enabled;
-    this.updateContigData(this.sourceDescriptors);
+    if (!prepared || prepared.resolutions.length !== prepared.nativeResolutions.size) {
+      this.updateContigData(this.sourceDescriptors);
+      return;
+    }
+    // The zoom anchor already looked up the target grid. Install that layout
+    // in the live holder instead of cloning and summing every contig again.
+    this.sequencePreview = undefined;
+    this.nativeCoordinates = enabled ? prepared.nativeCoordinates : undefined;
+    this.useCoordinateLayout(prepared);
+    this.notifyCoordinateChange();
+  }
+
+  private useCoordinateLayout(prepared: ContigDimensionHolder): void {
+    this.contigDescriptors = prepared.contigDescriptors;
+    this.contig_count = prepared.contig_count;
+    this.contigOrder = prepared.contigOrder;
+    this.prefix_sum_bp = prepared.prefix_sum_bp;
+    this.prefix_sum_bins = prepared.prefix_sum_bins;
+    this.prefix_sum_px = prepared.prefix_sum_px;
+    this.resolutions.splice(0, this.resolutions.length, ...prepared.resolutions);
+    this.ensuredResolutions.clear();
+    this.nativeResolutions.clear();
+    for (const resolution of prepared.nativeResolutions) this.nativeResolutions.add(resolution);
   }
 
   private displayDescriptors(source: ContigDescriptor[]): ContigDescriptor[] {
@@ -114,11 +151,11 @@ export default class ContigDimensionHolder {
     // Assembly responses replace this snapshot as a whole. Vue observes the
     // replacement; individual bin counts and prefix-sum cells are model data.
     this.contigDescriptors = markRaw(contigDescriptors);
-    const idToOrd = this.contigIdToOrd;
-    idToOrd.length = 0;
+    const idToOrd: number[] = [];
     for (let ord = 0; ord < contigDescriptors.length; ord += 1) {
       idToOrd[contigDescriptors[ord].contigId] = ord;
     }
+    this.contigOrder = markRaw(idToOrd);
 
     this.resolutions.length = 0;
     if (contigDescriptors.length > 0) {
@@ -132,6 +169,10 @@ export default class ContigDimensionHolder {
     this.updatePrefixSumBp();
     this.updatePrefixSumBins();
     this.updatePrefixSumPixels();
+    this.notifyCoordinateChange();
+  }
+
+  private notifyCoordinateChange(): void {
     for (const listener of [...this.changeListeners]) {
       try {
         listener();

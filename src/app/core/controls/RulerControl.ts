@@ -199,8 +199,8 @@ class RulerControl extends Control {
     const height = parent
       ? Math.max(1, Math.floor(parent.clientHeight))
       : this.canvasSize[1];
-    this.canvas.width = width;
-    this.canvas.height = height;
+    if (this.canvas.width !== width) this.canvas.width = width;
+    if (this.canvas.height !== height) this.canvas.height = height;
     const context = this.canvas.getContext("2d");
     if (!context) return;
 

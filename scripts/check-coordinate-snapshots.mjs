@@ -150,6 +150,8 @@ const before = pieces.map((piece) => [
 let changes = 0;
 dimensions.onChange(() => changes++);
 const preview = dimensions.getSequenceCoordinates();
+const preparedSequencePixels = preview.prefix_sum_px;
+const preparedNativePixels = preview.getNativeCoordinates().prefix_sum_px;
 assert.equal(
   dimensions.usesSequenceCoordinates,
   false,
@@ -158,6 +160,8 @@ assert.equal(
 assert.equal(dimensions.prefix_sum_px.get(1).at(-1), 16);
 assert.equal(preview.prefix_sum_px.get(1).at(-1), 17);
 dimensions.setSequenceCoordinates(true);
+assert.equal(dimensions.prefix_sum_px, preparedSequencePixels);
+assert.equal(dimensions.getNativeCoordinates().prefix_sum_px, preparedNativePixels);
 assert.equal(
   dimensions,
   identity,

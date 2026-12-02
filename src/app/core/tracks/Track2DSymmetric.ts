@@ -39,6 +39,7 @@ import Text from "ol/style/Text";
 import Point from "ol/geom/Point";
 import { ContigHideType } from "../domain/common";
 import type { ContigDescriptor } from "../domain/ContigDescriptor";
+import type { ScaffoldDescriptor } from "../domain/ScaffoldDescriptor";
 import type { ContactMapManager } from "../mapmanagers/ContactMapManager";
 import type { HiCViewAndLayersManager } from "../mapmanagers/HiCViewAndLayersManager";
 import { Track2D } from "./Track2D";
@@ -299,9 +300,11 @@ abstract class Track2DSymmetric extends Track2D {
     const high = Math.min(xMax, -yMin) / scale;
     let visible = 0,
       readable = 0;
-    for (let i = 1; i < prefixSum.length; i++) {
-      if (prefixSum[i] <= low || prefixSum[i - 1] >= high) continue;
-      const span = prefixSum[i] - prefixSum[i - 1];
+    const count = prefixSum.length - 1;
+    const first = lowerBoundIndex(count, index => prefixSum[index + 1] > low);
+    const end = lowerBoundIndex(count, index => prefixSum[index] >= high);
+    for (let i = first; i < end; i++) {
+      const span = prefixSum[i + 1] - prefixSum[i];
       visible++;
       if (span > 0 && span >= minimumSpan) readable++;
     }
@@ -323,18 +326,18 @@ abstract class Track2DSymmetric extends Track2D {
       }
     | undefined {
     const resolution = viewport?.resolution ?? scale;
-    const width = this.measureLabelWidthPx(
-      label,
-      `${this.options.labelBold ? "bold " : ""}${
-        this.options.labelSize
-      }px HiCT Sans`
-    );
     const span = ((to - from) * scale) / resolution;
     if (
       this.namePlacement === NamePlacement.HIDDEN ||
       span < this.options.labelSize * 2
     )
       return;
+    const width = this.measureLabelWidthPx(
+      label,
+      `${this.options.labelBold ? "bold " : ""}${
+        this.options.labelSize
+      }px HiCT Sans`
+    );
     if (this.namePlacement === NamePlacement.CENTER && width > span * 0.9)
       return;
     const mid = ((from + to) / 2) * scale;
@@ -983,148 +986,110 @@ class ScaffoldBordersTrack2D extends WithRing {
       targetBpResolution === undefined
         ? Array.from(holder.prefix_sum_px.keys())
         : [targetBpResolution];
-    const paintNames = new Map(
-      resolutions.map((resolution) => [
-        resolution,
-        this.shouldPaintEntityNames(
-          holder.prefix_sum_px.get(resolution) ?? [],
-          viewAndLayersManager.getPixelResolutionForBpResolution(resolution) ??
-            1,
-          viewport
-        ),
-      ])
-    );
-    const labelCandidates = new Map<number, LabelCandidate[]>();
-    this.mapManager.scaffoldHolder.scaffoldTable.forEach(
-      (scaffoldDescriptor) => {
-        const borders = scaffoldDescriptor.scaffoldBordersBP;
-        if (!borders) {
-          return;
-        }
-        resolutions.forEach((bpResolution) => {
-          const prefixSum = holder.prefix_sum_px.get(bpResolution);
-          if (!prefixSum)
-            throw new Error(
-              `Can't get prefix sum for resolution ${bpResolution}`
-            );
-          const [startBP, endBP] = [borders.startBP, borders.endBP];
+    const { scaffoldTable, scaffoldBordersSorted } = this.mapManager.scaffoldHolder;
+    for (const bpResolution of resolutions) {
+      const prefixSum = holder.prefix_sum_px.get(bpResolution);
+      if (!prefixSum) throw new Error(`Can't get prefix sum for resolution ${bpResolution}`);
+      const pixelResolution = viewAndLayersManager.getPixelResolutionForBpResolution(bpResolution);
+      if (!pixelResolution) throw new Error(`Cannot get pixel resolution for bp resolution = ${bpResolution}`);
+      const paintNames = this.shouldPaintEntityNames(prefixSum, pixelResolution, viewport);
+      const labelCandidates: LabelCandidate[] = [];
+      let scaffolds: Iterable<ScaffoldDescriptor | undefined> = scaffoldTable.values();
+      if (viewport) {
+        // Use the visible contig range to include scaffolds spanning a viewport
+        // edge. Project coordinates only for those candidates and their labels.
+        const [xMin, yMin, xMax, yMax] = viewport.extent;
+        const low = Math.min(xMin, -yMax);
+        const high = Math.max(xMax, -yMin);
+        const [from, to] = this.visibleContigOrderRange(prefixSum, pixelResolution, {
+          ...viewport, extent: [low, -high, high, -low],
+        });
+        if (from >= to) continue;
+        const left = holder.prefix_sum_bp[Math.max(0, from - 1)];
+        const right = holder.prefix_sum_bp[Math.min(to + 1, holder.contig_count)];
+        const first = lowerBoundIndex(scaffoldBordersSorted.length,
+          index => scaffoldBordersSorted[index][0].endBP > left);
+        const end = lowerBoundIndex(scaffoldBordersSorted.length,
+          index => scaffoldBordersSorted[index][0].startBP >= right);
+        scaffolds = scaffoldBordersSorted.slice(first, end).map(([, id]) => scaffoldTable.get(id));
+      }
+      for (const scaffoldDescriptor of scaffolds) {
+        const borders = scaffoldDescriptor?.scaffoldBordersBP;
+        if (!scaffoldDescriptor || !borders) continue;
+        const fromPx = holder.getPxContainingBp(borders.startBP, bpResolution);
+        const toPx = holder.getPxContainingBp(borders.endBP, bpResolution);
+        if (toPx <= fromPx) continue;
+        if (
+          this.spanIntersectsViewport(fromPx, toPx, pixelResolution, viewport)
+        ) {
+          const polygonFeature = this.reuseBorder(
+            scaffoldDescriptor,
+            prefixSum,
+            pixelResolution,
+            fromPx,
+            toPx,
+            scaffoldDescriptor.scaffoldName,
+            viewport,
+            () => {
+              const scaffold_bounding_box = this.drawPolygon(
+                [fromPx, -fromPx],
+                [fromPx, -toPx],
+                [toPx, -toPx],
+                [toPx, -fromPx],
+                pixelResolution
+              );
 
-          const [fromPx, toPx] = [startBP, endBP].map((bp) =>
-            holder.getPxContainingBp(bp, bpResolution)
+              const polygonFeature = new Feature({
+                name: `ScaffoldBorder-${scaffoldDescriptor.scaffoldName}-bp${bpResolution}`,
+                geometry: scaffold_bounding_box,
+              });
+              polygonFeature.setStyle(this.style);
+              polygonFeature.set("trackType", "scaffoldBorders");
+              polygonFeature.set("bpResolution", bpResolution);
+              polygonFeature.set("pixelResolution", pixelResolution);
+              polygonFeature.set("scaffolDescriptor", scaffoldDescriptor);
+
+              return polygonFeature;
+            }
           );
 
-          if (toPx <= fromPx) {
-            return;
-          }
+          this.features.get(bpResolution)?.push(polygonFeature);
+        }
 
-          const pixelResolution =
-            viewAndLayersManager.getPixelResolutionForBpResolution(
-              bpResolution
-            );
-          if (!pixelResolution) {
-            throw new Error(
-              `Cannot get pixel resolution for bp resolution = ${bpResolution}`
-            );
-          }
-
-          // const ring = [
-          //   [fromPx, -fromPx],
-          //   [fromPx, -toPx],
-          //   [toPx, -toPx],
-          //   [toPx, -fromPx],
-          //   [fromPx, -fromPx],
-          // ];
-
-          // const ring = this.updateRing(
-          //   [fromPx, -fromPx],
-          //   [fromPx, -toPx],
-          //   [toPx, -toPx],
-          //   [toPx, -fromPx]
-          // );
-          //
-          // for (const c of ring) {
-          //   c[0] *= pixelResolution;
-          //   c[1] *= pixelResolution;
-          // }
-
-          if (
-            this.spanIntersectsViewport(fromPx, toPx, pixelResolution, viewport)
-          ) {
-            const polygonFeature = this.reuseBorder(
-              scaffoldDescriptor,
-              prefixSum,
-              pixelResolution,
+        const layout = paintNames
+          ? this.labelLayout(
+              scaffoldDescriptor.scaffoldName,
               fromPx,
               toPx,
-              scaffoldDescriptor.scaffoldName,
-              viewport,
-              () => {
-                const scaffold_bounding_box = this.drawPolygon(
-                  [fromPx, -fromPx],
-                  [fromPx, -toPx],
-                  [toPx, -toPx],
-                  [toPx, -fromPx],
-                  pixelResolution
-                );
+              pixelResolution,
+              viewport
+            )
+          : undefined;
+        if (layout) {
+          const labelFeature = new Feature({
+            name: `ScaffoldName-${scaffoldDescriptor.scaffoldName}-bp${bpResolution}`,
+            geometry: new Point(layout.point),
+          });
+          labelFeature.setStyle(layout.style);
+          labelFeature.set("trackType", "scaffoldNames");
+          labelFeature.set("bpResolution", bpResolution);
+          labelFeature.set("pixelResolution", pixelResolution);
+          labelFeature.set("scaffolDescriptor", scaffoldDescriptor);
 
-                const polygonFeature = new Feature({
-                  name: `ScaffoldBorder-${scaffoldDescriptor.scaffoldName}-bp${bpResolution}`,
-                  geometry: scaffold_bounding_box,
-                });
-                polygonFeature.setStyle(this.style);
-                polygonFeature.set("trackType", "scaffoldBorders");
-                polygonFeature.set("bpResolution", bpResolution);
-                polygonFeature.set("pixelResolution", pixelResolution);
-                polygonFeature.set("scaffolDescriptor", scaffoldDescriptor);
-
-                return polygonFeature;
-              }
-            );
-
-            this.features.get(bpResolution)?.push(polygonFeature);
-          }
-
-          const layout = paintNames.get(bpResolution)
-            ? this.labelLayout(
-                scaffoldDescriptor.scaffoldName,
-                fromPx,
-                toPx,
-                pixelResolution,
-                viewport
-              )
-            : undefined;
-          if (layout) {
-            const labelFeature = new Feature({
-              name: `ScaffoldName-${scaffoldDescriptor.scaffoldName}-bp${bpResolution}`,
-              geometry: new Point(layout.point),
+          if (viewport) {
+            labelCandidates.push({
+              feature: labelFeature,
+              box: layout.box,
+              spanPx: layout.spanPx,
             });
-            labelFeature.setStyle(layout.style);
-            labelFeature.set("trackType", "scaffoldNames");
-            labelFeature.set("bpResolution", bpResolution);
-            labelFeature.set("pixelResolution", pixelResolution);
-            labelFeature.set("scaffolDescriptor", scaffoldDescriptor);
-
-            if (viewport) {
-              const list = labelCandidates.get(bpResolution) ?? [];
-              list.push({
-                feature: labelFeature,
-                box: layout.box,
-                spanPx: layout.spanPx,
-              });
-              labelCandidates.set(bpResolution, list);
-            } else {
-              this.features.get(bpResolution)?.push(labelFeature);
-            }
+          } else {
+            this.features.get(bpResolution)?.push(labelFeature);
           }
-        });
+        }
       }
-    );
-    // Exports (no viewport) keep every label; the live view drops overlapping ones.
-    labelCandidates.forEach((candidates, bpResolution) => {
-      this.features
-        .get(bpResolution)
-        ?.push(...this.selectNonOverlappingLabels(candidates));
-    });
+      // Exports keep every label; live labels use the existing collision rules.
+      this.features.get(bpResolution)?.push(...this.selectNonOverlappingLabels(labelCandidates));
+    }
   }
 }
 

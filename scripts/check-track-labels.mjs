@@ -13,6 +13,12 @@ class Stub {
   getText() {
     return this.text;
   }
+  set(key, value) {
+    this[key] = value;
+  }
+  setStyle(style) {
+    this.style = style;
+  }
 }
 class Text extends Stub {
   setOffsetX() {}
@@ -176,6 +182,30 @@ assert.equal(
   "exports retain their requested label layout"
 );
 assert.equal(probe.paintNames([0, 0, 0], 1, viewport(0, -8, 8, 0)), false);
+
+// A scaffold can span both axes of a viewport that is far from the diagonal.
+// A different scaffold past that range must not be projected on each frame.
+const scaffolds = [
+  { scaffoldId: 1, scaffoldName: "long", scaffoldBordersBP: { startBP: 0, endBP: 90000 } },
+  { scaffoldId: 2, scaffoldName: "outside", scaffoldBordersBP: { startBP: 90000, endBP: 100000 } },
+];
+const projected = [];
+const scaffoldTrack = new sandbox.exports.ScaffoldBordersTrack2D({
+  getContigDimensionHolder: () => ({
+    contig_count: 100,
+    prefix_sum_bp: prefix,
+    prefix_sum_px: new Map([[1, prefix]]),
+    getPxContainingBp: (bp) => { projected.push(bp); return bp; },
+  }),
+  getLayersManager: () => ({ getPixelResolutionForBpResolution: () => 1 }),
+  scaffoldHolder: {
+    scaffoldTable: new Map(scaffolds.map(s => [s.scaffoldId, s])),
+    scaffoldBordersSorted: scaffolds.map(s => [s.scaffoldBordersBP, s.scaffoldId]),
+  },
+});
+scaffoldTrack.recalculateBorders(1, viewport(10000, -80000, 10500, -79500));
+assert.deepEqual(projected, [0, 90000]);
+assert.equal(scaffoldTrack.features.get(1)[0].scaffolDescriptor, scaffolds[0]);
 // Small contigs outside the view do not hide the names of large visible ones.
 assert.equal(
   probe.paintNames(
