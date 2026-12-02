@@ -911,6 +911,8 @@ watch([costInput, step, submitting], ([input, currentStep, submittingNow], _, cl
         else {
           combined.expectedBytes += estimate.expectedBytes;
           combined.worstCaseBytes += estimate.worstCaseBytes;
+          combined.estimatedBytes += estimate.estimatedBytes;
+          combined.temporaryBytes = (combined.temporaryBytes ?? 0) + (estimate.temporaryBytes ?? 0);
           combined.warningLevel ??= estimate.warningLevel;
           if (!combined.limitingLevel && estimate.limitingLevel) {
             combined.limitingLevel = estimate.limitingLevel;
@@ -919,7 +921,9 @@ watch([costInput, step, submitting], ([input, currentStep, submittingNow], _, cl
         }
       }
       if (active && combined) {
-        if (combined.worstCaseBytes > combined.diskBudgetBytes) combined.warningLevel ??= combined.requestedLevels[0];
+        if (combined.worstCaseBytes + (combined.temporaryBytes ?? 0) > combined.diskBudgetBytes) {
+          combined.warningLevel ??= combined.requestedLevels[0];
+        }
         cost.value = combined;
       }
     } catch (error) {

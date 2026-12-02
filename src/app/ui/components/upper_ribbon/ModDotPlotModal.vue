@@ -707,7 +707,7 @@ const estimates = ref(new Map<string, SequenceAnalysisEstimate>());
 const pendingEstimates = new Map<string, Promise<SequenceAnalysisEstimate>>();
 const estimateContext = computed(() => JSON.stringify([
   scope.value, jobOptions.value.region, uiSettings.sequenceGapLengthBp,
-  alignmentSettings.value, k.value, identity.value, sketchSize.value, delta.value,
+  alignmentSettings.value, k.value, identity.value, sketchSize.value, delta.value, mergeCompatible.value,
 ]));
 function estimateKey(context: string, sizes: number[]): string {
   return `${context}:${sizes.join(",")}`;

@@ -31,6 +31,7 @@ export interface SequenceAnalysisEstimate {
   expectedBytes: number;
   worstCaseBytes: number;
   estimatedBytes: number;
+  temporaryBytes: number;
   diskBudgetBytes: number;
   warningLevel?: number;
   limitingLevel?: number;

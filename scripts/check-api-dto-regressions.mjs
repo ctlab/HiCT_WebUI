@@ -1111,6 +1111,27 @@ assert.deepEqual(legacyEstimateDto.fastaFiles, ["assembly.fa"]);
 assert.equal(legacyEstimateDto.binSize, 100);
 assert.equal(legacyEstimateDto.acceptLargeOutput, true);
 
+const estimateData = {
+  rowBp: 50000, columnBp: 50000, requestedLevels: [50], overviewLevels: [250],
+  expectedBytes: 120000, estimatedBytes: 120000, worstCaseBytes: 565000,
+  temporaryBytes: 3900000, diskBudgetBytes: 6000000,
+};
+sequenceAdapter.sendRequest = async (request) => {
+  assert.equal(request.requestPath, "/sequence/dotplot/estimate");
+  return { data: estimateData };
+};
+assert.deepEqual(await sequenceAdapter.estimateSequenceOverlay("dotplot", overlayOptions), estimateData);
+sequenceAdapter.sendRequest = async (request) => {
+  assert.equal(request.requestPath, "/dotplot/estimate");
+  return { data: estimateData };
+};
+assert.deepEqual(await sequenceAdapter.estimateFastaDotplot({ fastaFiles: ["assembly.fa"], binSize: 100 }), estimateData);
+
+const compactAlignment = new retrievalRequests.AlignmentDetailRequest({
+  rowStart: 50, rowEnd: 60, columnStart: 90, columnEnd: 100, sequenceScale: true,
+});
+assert.equal(retrievalDtos.HiCTAPIRequestDTO.toDTOClass(compactAlignment).toDTO().sequenceScale, true);
+
 for (const [name, options] of [
   ["PrepareCoverageNormalizationRequest", { source: "SECONDARY" }],
   ["CoverageNormalizationStatusRequest", { source: "SECONDARY" }],
