@@ -438,6 +438,10 @@ body.map-zoom-controls-hidden .ol-zoomslider {
 .layer-resolution-name {
   pointer-events: auto;
 }
+.layer-resolution-details .hict-info-more {
+  pointer-events: auto;
+  font-size: inherit;
+}
 .layer-resolution-details {
   min-width: 0;
   font-variant-numeric: tabular-nums;

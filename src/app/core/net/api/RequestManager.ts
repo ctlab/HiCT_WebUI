@@ -180,7 +180,7 @@ import {
 import { toast } from "vue-sonner";
 import { SequenceAnalysisRequest, type SequenceAnalysisEstimate, type SequenceAnalysisJob } from "./SequenceAnalysisRequest";
 import { SourceRequest, type SourceCommand, type LayerHalf, type LayerComparisonMode } from "./request";
-import { EstimateFastaDotplotRequest, SequenceOverlayRequest, type SequenceOverlayOptions } from "./request";
+import { EstimateFastaDotplotRequest, SequenceOverlayRequest, type OverlayGenerationStatus, type SequenceOverlayOptions } from "./request";
 import { ListDotplotResultsRequest, OpenDotplotResultRequest, ShowDotplotResultRequest,
   DeleteDotplotResultRequest, DownloadDotplotResultRequest } from "./request";
 import { useSessionStore } from "@/app/stores/sessionStore";
@@ -298,6 +298,7 @@ export type SourceLayerResponse = {
   compatibility?: SecondarySourceCompatibility;
   comparison?: { a: string; b: string; mode: LayerComparisonMode };
   resultSetId?: string;
+  generation?: OverlayGenerationStatus;
   pipelineMode?: "STANDARD" | "CUSTOM";
   error?: string;
 };

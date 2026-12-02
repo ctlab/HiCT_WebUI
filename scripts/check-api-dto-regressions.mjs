@@ -686,6 +686,7 @@ vm.runInNewContext(adapterSource, {
     if (name === "./request") return requestClasses;
     if (name === "./SequenceAnalysisRequest")
       return { SequenceAnalysisRequest };
+    if (name === "../SourceCapabilities") return { parseSourceCapabilities: value => value };
     if (name === "axios")
       return {
         ...createRequire(import.meta.url)("axios"),
@@ -764,6 +765,25 @@ assert.equal(adapter.history.busy, 0);
 console.log(
   "History reads cannot authorize edits on stale displayed coordinates."
 );
+
+const generation = {
+  editedJoins: 2,
+  options: {
+    scope: "selection",
+    resolutions: [50, 250],
+    mergeCompatible: false,
+    region: { rowStart: 250, rowEnd: 500, columnStart: 500, columnEnd: 900 },
+    k: 21,
+  },
+};
+const sourcesAdapter = new adapterExports.RequestManager({ host: "http://example.test" });
+sourcesAdapter.sendRequest = async request => {
+  assert.equal(request.requestPath, "/sources/list");
+  return { data: { sources: [{ id: "base" }, { id: "overlay", generation }] } };
+};
+const layerReply = await sourcesAdapter.manageSources({ path: "/sources/list" });
+assert.equal(layerReply.sources[0].generation, undefined);
+assert.deepEqual(layerReply.sources[1].generation, generation);
 
 const closingAdapter = new adapterExports.RequestManager({
   host: "http://example.test",

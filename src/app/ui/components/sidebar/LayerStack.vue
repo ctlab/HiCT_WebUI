@@ -49,7 +49,7 @@
       </div>
       <div v-for="(layer, index) of stack.layers" :key="layer.id" class="hict-layer"
         role="option" :id="`hict-layer-option-${layer.id}`" :data-layer-id="layer.id" :aria-selected="stack.selectedId === layer.id"
-        :class="{ sel: stack.selectedId === layer.id, 'layer-hidden': !layer.visible, err: layer.error,
+        :class="{ sel: stack.selectedId === layer.id, 'layer-hidden': !layer.visible, err: layer.error, edited: !!layer.generation?.editedJoins,
           dragging: dragging === layer.id, 'drop-before': dropTarget?.id === layer.id && !dropTarget.after,
           'drop-after': dropTarget?.id === layer.id && dropTarget.after }"
         @click="select(layer.id)" @dblclick="properties(layer)"
@@ -75,6 +75,11 @@
           </b>
           <span v-if="layer.error">{{ layer.error }} <button class="details" @click.stop="properties(layer)">Details</button></span>
           <span v-else :data-layer-resolution="layerResolutions[layer.id]" :title="subline(layer)">{{ subline(layer) }}</span>
+          <span v-if="layer.generation?.editedJoins" class="edited-joins">
+            Edited since generated: {{ layer.generation.editedJoins }} {{ layer.generation.editedJoins === 1 ? "join" : "joins" }}
+            <button v-if="layer.generation.options" type="button" class="details"
+              @click.stop="regenerate(layer)" @dblclick.stop>Regenerate…</button>
+          </span>
         </span>
         <button class="gear" type="button" title="Layer settings…" :aria-label="`Settings for ${layer.displayName}`"
           @click.stop="properties(layer)" @dblclick.stop>
@@ -547,6 +552,10 @@ function sourceTitle(layer: DataLayer) {
     ? `${layer.displayName}\n${approximation.description}\nMethod: ${approximation.method}`
     : layer.displayName;
 }
+
+function regenerate(layer: DataLayer) {
+  window.dispatchEvent(new CustomEvent("hict:regenerate-overlay", { detail: layer }));
+}
 function thumbnail(layer: SourceLayerResponse) {
   const color = layerSwatch(layer);
   if (layer.half === "UPPER") return `linear-gradient(135deg,${color} 50%,#fff 50%)`;
@@ -654,6 +663,8 @@ onUnmounted(() => {
 .hict-layer .nm{min-width:0;display:flex;flex-direction:column;line-height:1.2}
 .hict-layer .nm b{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .hict-layer .nm span{font-size:11.5px;color:#667085;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hict-layer.edited { flex: none; height: auto; min-height: 44px; padding-block: 4px; }
+.hict-layer .nm .edited-joins { white-space: normal; }
 .hict-layer .x{border:0;background:none;color:#667085;font-size:13px;width:22px;height:22px;border-radius:4px;padding:0}
 .hict-layer .x[disabled]{color:#d0d5dd}
 .hict-layer:hover{background:#f2f4f7}

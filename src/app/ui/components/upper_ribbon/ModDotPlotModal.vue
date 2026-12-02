@@ -536,17 +536,22 @@ import { formatLength } from "@/app/core/format/formatSignal";
 const props = defineProps<{
   mapManager: ContactMapManager;
   kind?: "moddotplot" | "dotplot";
+  initialOptions?: SequenceOverlayOptions;
 }>();
 const alignment = props.kind === "dotplot";
 const kind = alignment ? "dotplot" : "moddotplot";
 const title = alignment ? "Dotplot from current assembly" : "ModDotPlot";
+function initialNumber(key: string, fallback: number): number {
+  const value = props.initialOptions?.[key];
+  return typeof value === "number" && Number.isFinite(value) ? value : fallback;
+}
 const alignmentSettings = ref({
-  k: 15,
-  window: 10,
-  chainScore: 40,
-  sampleBp: 100,
-  minAlignmentLength: 100,
-  threads: -1,
+  k: initialNumber("k", 15),
+  window: initialNumber("window", 10),
+  chainScore: initialNumber("chainScore", 40),
+  sampleBp: initialNumber("sampleBp", 100),
+  minAlignmentLength: initialNumber("minAlignmentLength", 100),
+  threads: initialNumber("threads", -1),
 });
 const alignmentOptions: {
   key: keyof typeof alignmentSettings.value;
@@ -600,7 +605,7 @@ function selectedRegion(): RegionBounds | undefined {
     };
   }
 }
-const initialSelection = selectedRegion();
+const initialSelection = props.initialOptions?.region ?? selectedRegion();
 const continuing = ref(false);
 const selection = computed(() => continuing.value ? selectedRegion() : initialSelection);
 const currentView = view.regionFromExtent(
@@ -609,7 +614,7 @@ const currentView = view.regionFromExtent(
 function regionDimensions(region: RegionBounds): string {
   return `${formatLength(region.rowEnd - region.rowStart)} × ${formatLength(region.columnEnd - region.columnStart)}`;
 }
-const k = ref(21);
+const k = ref(initialNumber("k", 21));
 const suggested = computed(() =>
   dotplotResolutionLevels(
     view.resolutions,
@@ -624,8 +629,8 @@ function closestDetail(levels: number[]): number {
     levels[0] ?? 1000
   );
 }
-const detail = ref<number | "custom">(closestDetail(suggested.value));
-const resolutionList = ref(String(detail.value));
+const detail = ref<number | "custom">(props.initialOptions ? "custom" : closestDetail(suggested.value));
+const resolutionList = ref(props.initialOptions?.resolutions.join(", ") ?? String(detail.value));
 watch(suggested, (levels) => {
   if (detail.value !== "custom" && !levels.includes(detail.value))
     detail.value = closestDetail(levels);
@@ -642,10 +647,10 @@ const resolutions = computed(() => {
   if (detail.value !== "custom") return [detail.value];
   return [...new Set(resolutionTokens.value.map(asResolution).filter(Number.isFinite))].sort((a, b) => a - b);
 });
-const scope = ref<"assembly" | "selection" | "view">(initialSelection ? "selection" : "assembly");
-const identity = ref(80),
-  sketchSize = ref(1000),
-  delta = ref(0.5);
+const scope = ref<"assembly" | "selection" | "view">(props.initialOptions?.scope ?? (initialSelection ? "selection" : "assembly"));
+const identity = ref(initialNumber("identity", 80)),
+  sketchSize = ref(initialNumber("sketchSize", 1000)),
+  delta = ref(initialNumber("delta", 0.5));
 const resolutionError = computed(() => {
   if (
     resolutionTokens.value.some(
@@ -658,19 +663,22 @@ const resolutionError = computed(() => {
   return "";
 });
 const uiSettings = useUiSettingsStore();
-const threads = ref(uiSettings.modDotPlotThreads);
+const threads = ref(initialNumber("threads", uiSettings.modDotPlotThreads));
+const gapLength = computed(() => initialNumber("gapLengthBp", uiSettings.sequenceGapLengthBp));
 const saveReusable = ref(false),
   overwrite = ref(false),
   outputFilename = ref("");
 const defaultOutputFilename = `sequence-analysis/${kind}.hict.hdf5`;
-const mergeCompatible = ref(true),
+const previousDisplayMode = props.initialOptions?.displayMode;
+const mergeCompatible = ref(props.initialOptions?.mergeCompatible ?? true),
   displayMode = ref<"overlay" | "below" | "above" | "none">(
-    scope.value === "assembly" ? "below" : "overlay"
+    previousDisplayMode === "overlay" || previousDisplayMode === "below" || previousDisplayMode === "above" || previousDisplayMode === "none"
+      ? previousDisplayMode : scope.value === "assembly" ? "below" : "overlay"
   ),
   submitting = ref(false),
   error = ref("");
 const jobOptions = computed<SequenceOverlayOptions>(() => ({
-  gapLengthBp: uiSettings.sequenceGapLengthBp,
+  gapLengthBp: gapLength.value,
   scope: scope.value === "assembly" ? "assembly" : "selection",
   displayMode: displayMode.value,
   region: scope.value === "view" ? currentView : scope.value === "selection" ? selection.value : undefined,
@@ -706,7 +714,7 @@ const findingFittingSizes = ref(false);
 const estimates = ref(new Map<string, SequenceAnalysisEstimate>());
 const pendingEstimates = new Map<string, Promise<SequenceAnalysisEstimate>>();
 const estimateContext = computed(() => JSON.stringify([
-  scope.value, jobOptions.value.region, uiSettings.sequenceGapLengthBp,
+  scope.value, jobOptions.value.region, gapLength.value,
   alignmentSettings.value, k.value, identity.value, sketchSize.value, delta.value, mergeCompatible.value,
 ]));
 function estimateKey(context: string, sizes: number[]): string {

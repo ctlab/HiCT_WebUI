@@ -1016,12 +1016,14 @@
     v-if="assemblyDotPlotOpen && props.mapManager"
     kind="dotplot"
     :map-manager="props.mapManager"
-    @dismissed="assemblyDotPlotOpen = false"
+    :initial-options="overlayRegeneration"
+    @dismissed="dismissAssemblyDotplot"
   />
   <ModDotPlotModal
     v-if="modDotPlotOpen && props.mapManager"
     :map-manager="props.mapManager"
-    @dismissed="modDotPlotOpen = false"
+    :initial-options="overlayRegeneration"
+    @dismissed="dismissAssemblyDotplot"
   />
   <DotplotResultsModal v-if="dotplotResults.dialogOpen && props.mapManager" :map-manager="props.mapManager"
     @dismissed="dotplotResults.dialogOpen = false" />
@@ -1670,7 +1672,8 @@ import { toast } from "vue-sonner";
 import { storeToRefs } from "pinia";
 import { useErrorToastStore } from "@/app/stores/errorToastStore";
 import { useUiSettingsStore } from "@/app/stores/uiSettingsStore";
-import { useLayersStore } from "@/app/stores/layersStore";
+import { useLayersStore, type DataLayer } from "@/app/stores/layersStore";
+import type { SequenceOverlayOptions } from "@/app/core/net/api/request";
 import { useSessionStore } from "@/app/stores/sessionStore";
 import { useDotplotResultsStore } from "@/app/stores/dotplotResultsStore";
 import { useMatrixViewStore } from "@/app/stores/matrixViewStore";
@@ -1708,6 +1711,12 @@ const sequenceSearchRemote = ref(false);
 const generatingFastaModDotPlots = ref(false);
 const modDotPlotOpen = ref(false);
 const assemblyDotPlotOpen = ref(false);
+const overlayRegeneration = ref<SequenceOverlayOptions>();
+function dismissAssemblyDotplot() {
+  assemblyDotPlotOpen.value = false;
+  modDotPlotOpen.value = false;
+  overlayRegeneration.value = undefined;
+}
 const coolerToConvert = ref<string | undefined>(undefined);
 const trackManagerOpen = ref<"tracks" | null>(null);
 const renderingPipelineOpen = ref<"layers" | "triangles" | null>(null);
@@ -1755,6 +1764,13 @@ function fileLayerAction(action: string) {
 function generateLayerPlot(event: Event) {
   if ((event as CustomEvent<string>).detail === "moddotplot") generatingFastaModDotPlots.value = true;
   else onGenerateDotplotClicked();
+}
+function regenerateLayerPlot(event: Event) {
+  const layer = (event as CustomEvent<DataLayer>).detail;
+  if (!layer.generation?.options || assemblyDotPlotOpen.value || modDotPlotOpen.value) return;
+  overlayRegeneration.value = layer.generation.options;
+  if (layer.kind === "DOTPLOT") assemblyDotPlotOpen.value = true;
+  else modDotPlotOpen.value = true;
 }
 const sessionStore = useSessionStore();
 const dotplotResults = useDotplotResultsStore();
@@ -2987,6 +3003,7 @@ onMounted(() => {
   window.addEventListener("keydown", fileShortcut);
   window.addEventListener("hict:open-track-manager", openTrackManagerFromEvent);
   window.addEventListener("hict:layers-generate", generateLayerPlot);
+  window.addEventListener("hict:regenerate-overlay", regenerateLayerPlot);
   window.addEventListener(LINK_FASTA_FOR_TOOL, linkFastaForTool);
   window.addEventListener("hict:link-fasta-for-export", linkFastaForExport);
   void refreshNativeProcessingStatus();
@@ -3000,6 +3017,7 @@ onBeforeUnmount(() => {
   window.clearTimeout(updateStatusTimer);
   window.removeEventListener("keydown", fileShortcut);
   window.removeEventListener("hict:layers-generate", generateLayerPlot);
+  window.removeEventListener("hict:regenerate-overlay", regenerateLayerPlot);
   window.removeEventListener(LINK_FASTA_FOR_TOOL, linkFastaForTool);
   window.removeEventListener("hict:link-fasta-for-export", linkFastaForExport);
   window.removeEventListener(

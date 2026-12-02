@@ -112,6 +112,18 @@ function tileResolutionRows(layers, desiredBp, visualization, showResolution) {
       }
       if (!sample?.metadata && state !== "loaded") append("layer-resolution-state", state);
     }
+    const joins = layer.generation?.editedJoins;
+    if (joins) {
+      append("layer-resolution-state", `Edited since generated: ${joins} ${joins === 1 ? "join" : "joins"}`);
+      if (layer.generation.options) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "btn btn-sm btn-link hict-info-more p-0";
+        button.dataset.regenerateLayer = layer.id;
+        button.textContent = "Regenerate…";
+        details.append(" ", button);
+      }
+    }
     row.append(label, details);
     rows.appendChild(row);
   }
@@ -146,6 +158,11 @@ export default class BinMousePosition extends MousePosition {
       const button = event.target.closest(".hict-info-more");
       if (!button) return;
       event.stopPropagation();
+      if (button.dataset.regenerateLayer) {
+        const layer = useLayersStore().layers.find(layer => layer.id === button.dataset.regenerateLayer);
+        if (layer) window.dispatchEvent(new CustomEvent("hict:regenerate-overlay", { detail: layer }));
+        return;
+      }
       this.moreFields = !this.moreFields;
       this.restoreMoreFocus = true;
       this.updateHTML_(this.pointerPixel);
@@ -191,8 +208,8 @@ export default class BinMousePosition extends MousePosition {
           settings.osdOverlayFields,
           settings.osdOverlayFieldOrder,
           stack.legendVisible,
-          stack.layers.map(({ id, displayName, visible, opacity, error }) =>
-            [id, displayName, visible, opacity, error, stack.visualization[id]]),
+          stack.layers.map(({ id, displayName, visible, opacity, error, generation }) =>
+            [id, displayName, visible, opacity, error, generation, stack.visualization[id]]),
         ],
         () => this.updateHTML_(this.pointerPixel),
         { deep: true }

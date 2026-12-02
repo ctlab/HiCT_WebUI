@@ -39,6 +39,11 @@ export interface SequenceOverlayOptions {
   [setting: string]: unknown;
 }
 
+export interface OverlayGenerationStatus {
+  editedJoins: number;
+  options?: SequenceOverlayOptions;
+}
+
 export class SequenceOverlayRequest extends SequenceAnalysisRequest {
   constructor(
     kind: "dotplot" | "moddotplot",
