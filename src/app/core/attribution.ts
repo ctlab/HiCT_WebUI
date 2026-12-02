@@ -32,8 +32,11 @@ export type AttributionEntry = {
   authors: string;
   license: string;
   note?: string;
+  citation?: string;
   links?: AttributionLink[];
 };
+
+export const hictkCitation = "Rossini R, Paulsen J. hictk: blazing fast toolkit to work with .hic and .cool files. Bioinformatics 2024;40(7):btae408. https://doi.org/10.1093/bioinformatics/btae408";
 
 export const projectAttribution: AttributionEntry = {
   name: "HiCT",
@@ -69,55 +72,50 @@ export const runtimeAttributions: AttributionEntry[] = [
     ],
   },
   {
-    name: "hictk",
+    name: ".hic conversion (hictk)",
     authors: "Roberto Rossini, Jonas Paulsen and hictk contributors.",
     license: "MIT License",
-    note: "Optional .hic conversion path. Cite Rossini R, Paulsen J. Bioinformatics 2024;40(7):btae408 when this path is used.",
+    citation: hictkCitation,
     links: [{ label: "hictk", href: "https://github.com/paulsengroup/hictk" }],
   },
   {
     name: "minimap2",
     authors: "Heng Li and minimap2 contributors.",
     license: "MIT License",
-    note: "Optional FASTA self-alignment engine for dotplot generation.",
+    note: "FASTA self-alignment for dotplot generation.",
+    citation: "Li H. Minimap2: pairwise alignment for nucleotide sequences. Bioinformatics 2018;34(18):3094–3100. https://doi.org/10.1093/bioinformatics/bty191",
     links: [{ label: "minimap2", href: "https://github.com/lh3/minimap2" }],
   },
   {
     name: "NCBI BLAST+",
     authors: "National Center for Biotechnology Information and contributors.",
     license: "Public domain. Bundled dependencies retain their own terms.",
-    note: "Sequence search. Cite Camacho et al., BMC Bioinformatics 2009, 10:421.",
+    note: "Sequence search.",
+    citation: "Camacho C et al. BLAST+: architecture and applications. BMC Bioinformatics 2009;10:421. https://doi.org/10.1186/1471-2105-10-421",
     links: [
       { label: "BLAST+", href: "https://blast.ncbi.nlm.nih.gov/" },
-      {
-        label: "Publication",
-        href: "https://doi.org/10.1186/1471-2105-10-421",
-      },
     ],
   },
   {
     name: "SeqKit",
     authors: "Wei Shen, Botond Sipos, Liuyang Zhao and contributors.",
     license: "MIT; bundled dependencies retain their own notices.",
-    note: "Exact and substitution sequence search. Cite SeqKit2, iMeta 2024, e191 (doi:10.1002/imt2.191).",
+    note: "Exact and substitution sequence search.",
+    citation: "Shen W, Sipos B, Zhao L. SeqKit2: A Swiss army knife for sequence and alignment processing. iMeta 2024;3(3):e191. https://doi.org/10.1002/imt2.191",
     links: [
       { label: "SeqKit", href: "https://github.com/shenwei356/seqkit" },
-      { label: "Paper", href: "https://doi.org/10.1002/imt2.191" },
     ],
   },
   {
     name: "ModDotPlot and ntHash",
     authors:
-      "Andrew P. Sweeten, Michael C. Schatz, Adam M. Phillippy; Hamid Mohamadi and ntHash contributors.",
+      "Alexander P. Sweeten, Michael C. Schatz, Adam M. Phillippy; Hamid Mohamadi and ntHash contributors.",
     license:
       "MIT. Colour palettes have separate Apache-2.0 notices and attribution conditions.",
-    note: "Sequence identity estimates. Cite ModDotPlot, Bioinformatics 2024, btae493. Includes colour specifications and designs developed by Cynthia Brewer (colorbrewer.org).",
+    note: "Sequence identity estimates. Includes colour specifications and designs developed by Cynthia Brewer (colorbrewer.org).",
+    citation: "Sweeten AP, Schatz MC, Phillippy AM. ModDotPlot—rapid and interactive visualization of tandem repeats. Bioinformatics 2024;40(8):btae493. https://doi.org/10.1093/bioinformatics/btae493",
     links: [
       { label: "ModDotPlot", href: "https://github.com/marbl/ModDotPlot" },
-      {
-        label: "Paper",
-        href: "https://doi.org/10.1093/bioinformatics/btae493",
-      },
     ],
   },
   {
@@ -125,7 +123,8 @@ export const runtimeAttributions: AttributionEntry[] = [
     authors:
       "Ghanshyam Chandra, Md Vasimuddin, Sanchit Misra, Chirag Jain and contributors.",
     license: "See bundled upstream license file.",
-    note: "Optional accelerated minimap2-compatible self-alignment engine for dotplot generation. Cite the 2024 bioRxiv preprint when this path is used.",
+    note: "Accelerated minimap2-compatible self-alignment for dotplot generation.",
+    citation: "Chandra G, Vasimuddin M, Misra S, Jain C. Accelerating minimap2 for whole-genome alignment. Bioinformatics 2026;42(3):btag083. https://doi.org/10.1093/bioinformatics/btag083",
     links: [{ label: "mm2-plus", href: "https://github.com/at-cg/mm2-plus" }],
   },
   {

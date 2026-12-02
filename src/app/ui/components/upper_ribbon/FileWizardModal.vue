@@ -252,7 +252,7 @@
                         >hictk</a
                       >
                     </div>
-                    <div>Citation: {{ hictkCitationText }}</div>
+                    <div><DoiCitation :value="hictkCitation" /></div>
                   </div>
                   <div
                     v-if="hictkLoadSources.length > 0"
@@ -793,7 +793,7 @@
                               >hictk</a
                             >
                           </div>
-                          <div>Citation: {{ hictkCitationText }}</div>
+                          <div><DoiCitation :value="hictkCitation" /></div>
                         </div>
                         <div
                           v-for="source in conversionSidecarSources"
@@ -1360,6 +1360,8 @@ import {
   watch,
 } from "vue";
 import { toast } from "vue-sonner";
+import { hictkCitation } from "@/app/core/attribution";
+import DoiCitation from "@/app/ui/components/common/DoiCitation.vue";
 import type { WizardPrefill } from "./wizardPrefill";
 import { extractErrorMessage } from "@/app/core/net/api/errorMessage";
 import { useEscDismissableDialog } from "@/app/ui/escapeDialogRegistry";
@@ -1794,9 +1796,6 @@ const conversionSidecarSources = computed(() =>
 );
 
 const hictkProjectUrl = "https://github.com/paulsengroup/hictk";
-const hictkCitationText =
-  "Rossini R, Paulsen J. Bioinformatics 2024;40(7):btae408.";
-
 const selectedHicToolchainVariant = computed(() => {
   const command = toolchainStatus.value?.hictkCommand ?? "";
   const lowered = command.toLowerCase();

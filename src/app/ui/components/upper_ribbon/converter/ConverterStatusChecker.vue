@@ -141,7 +141,7 @@
     <slot v-if="job.status === 'finished'" name="result" :job="job"></slot>
     <details v-if="showToolInfo && toolInfo.length" class="about-tools">
       <summary>About the bundled tools (hictk, licences and citations)</summary>
-      <p v-for="line in toolInfo" :key="line">{{ line }}</p>
+      <p v-for="line in toolInfo" :key="line"><DoiCitation :value="line" /></p>
     </details>
   </article>
   <UniversalFileSelector v-if="showOutputFolder && job" :network-manager="props.networkManager"
@@ -160,6 +160,7 @@ import {
   watch,
 } from "vue";
 import type { NetworkManager } from "@/app/core/net/NetworkManager.js";
+import DoiCitation from "@/app/ui/components/common/DoiCitation.vue";
 import type { ConversionJobResponse, MatrixExportResolution } from "@/app/core/net/api/response";
 import { formatLength } from "@/app/core/format/formatSignal";
 import UniversalFileSelector from "@/app/ui/components/upper_ribbon/UniversalFileSelector.vue";

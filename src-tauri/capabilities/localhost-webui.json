@@ -13,6 +13,10 @@
     "allow-write-export-chunk",
     "allow-finish-export-stream",
     "allow-abort-export-stream",
-    "allow-download-export-request"
+    "allow-download-export-request",
+    {
+      "identifier": "opener:allow-open-url",
+      "allow": [{ "url": "https://doi.org/**" }]
+    }
   ]
 }

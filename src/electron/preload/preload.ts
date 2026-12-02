@@ -42,6 +42,7 @@ contextBridge.exposeInMainWorld("hictDesktop", {
   electron: process.versions.electron,
   chromium: process.versions.chrome,
   quit: () => ipcRenderer.invoke("hict:quit"),
+  openCitation: (url: string) => ipcRenderer.invoke("hict:open-citation", url),
   recoveryStatus: () => ipcRenderer.invoke("hict:recovery-status"),
   reconnect: () => ipcRenderer.invoke("hict:reconnect"),
   saveExport: (payload: {

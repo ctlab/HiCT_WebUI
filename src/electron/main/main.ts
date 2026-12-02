@@ -335,6 +335,14 @@ function configureSecurity(baseUrl: URL): BundledUiServer {
   ipcMain.handle("hict:quit", () => {
     app.quit();
   });
+  ipcMain.handle("hict:open-citation", (event, url: unknown) => {
+    if (event.senderFrame !== event.sender.mainFrame ||
+        !isAllowedHiCTUrl(event.sender.getURL(), baseUrl) && !bundled.isPageUrl(event.sender.getURL()) ||
+        typeof url !== "string" || !/^https:\/\/doi\.org\/10\.\d{4,9}\/[A-Za-z0-9._/-]+$/.test(url)) {
+      throw new Error("This citation URL could not be opened.");
+    }
+    return openExternalUrl(url);
+  });
   ipcMain.handle("hict:reconnect", async (event) => {
     const owner = BrowserWindow.fromWebContents(event.sender);
     if (!owner || !bundled.isPageUrl(event.sender.getURL()))

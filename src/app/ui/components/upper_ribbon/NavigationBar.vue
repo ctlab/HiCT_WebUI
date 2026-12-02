@@ -1450,6 +1450,7 @@
             <div>{{ entry.authors }}</div>
             <div><strong>License:</strong> {{ entry.license }}</div>
             <div v-if="entry.note">{{ entry.note }}</div>
+            <div v-if="entry.citation"><DoiCitation :value="entry.citation" /></div>
             <div v-if="entry.links?.length" class="attribution-links">
               <a
                 v-for="link in entry.links"
@@ -1690,6 +1691,7 @@ import {
   runtimeAttributions,
   webAttributions,
 } from "@/app/core/attribution";
+import DoiCitation from "@/app/ui/components/common/DoiCitation.vue";
 import { useModalFocus } from "@/app/ui/modalFocus";
 import hictLogo from "@/assets/hict-logo.png";
 const openingFile = ref(false);

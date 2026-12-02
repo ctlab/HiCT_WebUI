@@ -361,7 +361,7 @@
                       :key="'citation-' + index"
                       class="toolchain-note"
                     >
-                      {{ citation }}
+                      <DoiCitation :value="citation" />
                     </p>
                   </details>
                 </div>
@@ -397,7 +397,7 @@
               </div>
               <details v-if="batchToolInfo.length" class="batch-tool-info">
                 <summary>About the bundled tools (hictk, licences and citations)</summary>
-                <p v-for="line in batchToolInfo" :key="line">{{ line }}</p>
+                <p v-for="line in batchToolInfo" :key="line"><DoiCitation :value="line" /></p>
               </details>
             </div>
           </div>
@@ -510,6 +510,7 @@
 </template>
 
 <script setup lang="ts">
+import DoiCitation from "@/app/ui/components/common/DoiCitation.vue";
 import AdvancedSection from "@/app/ui/components/common/AdvancedSection.vue";
 import { type Ref, ref, onBeforeUnmount, onMounted, computed, watch } from "vue";
 import { useModalFocus } from "@/app/ui/modalFocus";
