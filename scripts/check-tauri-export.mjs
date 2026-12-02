@@ -35,9 +35,14 @@ const capability = JSON.parse(
   )
 );
 assert.deepEqual(
-  [...capability.permissions].sort(),
+  capability.permissions.filter(permission => typeof permission === "string").sort(),
   handlers.map((command) => "allow-" + command.replaceAll("_", "-")).sort(),
   "The local WebUI must be allowed to invoke the declared native commands"
+);
+assert.deepEqual(
+  capability.permissions.filter(permission => typeof permission !== "string"),
+  [{ identifier: "opener:allow-open-url", allow: [{ url: "https://doi.org/**" }] }],
+  "The local WebUI may open only DOI URLs with the native opener"
 );
 const directory = await fs.mkdtemp(path.join(os.tmpdir(), "hict-tauri-save-"));
 const executableSuffix = process.platform === "win32" ? ".exe" : "";
