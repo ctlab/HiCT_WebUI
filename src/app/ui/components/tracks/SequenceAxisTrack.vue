@@ -61,7 +61,7 @@
 <script setup lang="ts">
 import { sequenceLetterLayout } from "@/app/core/visualization/sequenceLetterMetrics";
 
-import { computed, onBeforeUnmount, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import {
   complementBase,
   sequenceStripSize,
@@ -600,14 +600,19 @@ function renderScheduled() {
 /** The map repaints constantly; only a resized strip needs a new render. */
 function onRenderComplete() {
   const target = canvas.value;
-  const size = props.mapManager?.getMap().getSize();
-  if (!target || !size || !visible.value) return;
-  const horizontal = props.axis === "horizontal";
-  const width = horizontal ? size[0] : stripSize.value;
-  const height = horizontal ? stripSize.value : size[1];
+  if (!target || !visible.value) return;
   const ratio = window.devicePixelRatio || 1;
-  if (target.width !== Math.round(width * ratio) || target.height !== Math.round(height * ratio)) schedule();
+  if (target.width !== Math.round(target.clientWidth * ratio) ||
+      target.height !== Math.round(target.clientHeight * ratio)) schedule();
 }
+let resizeObserver: ResizeObserver | undefined;
+watch(canvas, target => {
+  resizeObserver?.disconnect();
+  if (target && typeof ResizeObserver !== "undefined") {
+    resizeObserver = new ResizeObserver(onRenderComplete);
+    resizeObserver.observe(target);
+  }
+});
 /** Pin a reading-direction arrow to the leading edge of each strand row. */
 function drawStrandMarkers(
   context: CanvasRenderingContext2D,
@@ -714,12 +719,7 @@ async function render(id: number, allowFetch = true) {
         ? cached.response
         : undefined;
     const horizontal = props.axis === "horizontal";
-    const length = map.getSize()?.[horizontal ? 0 : 1] ?? 1;
-    if (length <= 0) return;
     const thickness = stripSize.value;
-    const width = horizontal ? length : thickness;
-    const height = horizontal ? thickness : length;
-    const ratio = window.devicePixelRatio || 1;
     setVisible(true);
     if (!response && !allowFetch) {
       renderedBases = [];
@@ -772,7 +772,15 @@ async function render(id: number, allowFetch = true) {
       cached = { key, start: fetched.start, end: fetched.end, response };
       if (id !== generation) return;
     }
+    // The displayed strip can be narrower than the OpenLayers viewport
+    // when the browser reserves space for a scrollbar.
+    await nextTick();
     if (id !== generation || manager.isDisposed) return;
+    const width = target.clientWidth;
+    const height = target.clientHeight;
+    if (width <= 0 || height <= 0) return;
+    const length = horizontal ? width : height;
+    const ratio = window.devicePixelRatio || 1;
     lastFailure = "";
     renderedBases = [];
     renderedBoundaries = [];
@@ -1006,6 +1014,7 @@ watch(
   { immediate: true }
 );
 onBeforeUnmount(() => {
+  resizeObserver?.disconnect();
   contextMenu.value = null;
   disposed = true;
   cancelGesture();
