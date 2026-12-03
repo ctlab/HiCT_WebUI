@@ -78,6 +78,14 @@
     >
       <i class="bi bi-x"></i>
     </button>
+    <TrackSearchNotice
+      v-for="(track, index) in axisTracks"
+      :key="'search-' + track.trackId"
+      :map-manager="props.mapManager"
+      :notice="props.mapManager?.linearTrackManager.getAnalysisWarning(track.trackId)"
+      orientation="horizontal"
+      :placement="{ top: `calc(${laneBounds[index].start * 100}% + 18px)` }"
+    />
     <TrackLaneDivider
       v-for="(track, index) in axisTracks.slice(0, -1)"
       :key="'divider-' + track.trackId"
@@ -106,6 +114,7 @@
       <div v-if="featureTooltipSecondary" class="feature-meta">
         {{ featureTooltipSecondary }}
       </div>
+      <div v-if="featureTooltipWarning" class="feature-meta">{{ featureTooltipWarning }}</div>
       <div
         v-for="attribute in featureTooltipAttributes"
         :key="attribute.key"
@@ -132,6 +141,7 @@
 
 <script setup lang="ts">
 import TrackLaneDivider from "./TrackLaneDivider.vue";
+import TrackSearchNotice from "./TrackSearchNotice.vue";
 import FloatingTrackTooltip from "./FloatingTrackTooltip.vue";
 import AxisContextMenu from "../common/AxisContextMenu.vue";
 import { buildTrackContextMenu } from "./trackContextMenu";
@@ -187,6 +197,7 @@ const featureTooltipVisible = ref(false);
 const featureTooltipTitle = ref("");
 const featureTooltipRange = ref("");
 const featureTooltipSecondary = ref("");
+const featureTooltipWarning = ref("");
 const featureTooltipAttributes = ref<
   Array<{
     key: string;
@@ -328,6 +339,7 @@ const onMouseMoveFeature = (event: MouseEvent): void => {
       ? hit.label ?? hit.featureType ?? hit.trackName
       : hit.trackName;
   featureTooltipRange.value = formatHoverRange(hit);
+  featureTooltipWarning.value = hit.kind === "feature" ? hit.attributes.analysisWarning ?? "" : "";
   const secondaryParts: string[] = [];
   if (hit.kind === "feature") {
     if (hit.featureType) {
@@ -337,7 +349,7 @@ const onMouseMoveFeature = (event: MouseEvent): void => {
       secondaryParts.push(`strand ${hit.strand}`);
     }
     secondaryParts.push(hit.trackName);
-    featureTooltipAttributes.value = formatFeatureAttributes(hit.attributes);
+    featureTooltipAttributes.value = formatFeatureAttributes(hit.attributes).filter((attribute) => attribute.key !== "analysisWarning");
   } else {
     secondaryParts.push(`value ${formatTrackValue(hit.value)}`);
     if (hit.count > 1) {

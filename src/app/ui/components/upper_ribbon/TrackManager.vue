@@ -262,31 +262,10 @@
                         >{{ trackSourceLabel(track) }}</small
                       >
                     </div>
-                    <button
-                      v-if="
-                        props.mapManager?.linearTrackManager.getAnalysisWarning(
-                          track.trackId
-                        )
-                      "
-                      type="button"
-                      class="btn btn-sm btn-outline-warning"
-                      :title="
-                        props.mapManager?.linearTrackManager.getAnalysisWarning(
-                          track.trackId
-                        )
-                      "
-                      aria-label="New matches might have formed"
-                      @click="
-                        toast.message(
-                          props.mapManager?.linearTrackManager.getAnalysisWarning(
-                            track.trackId
-                          ) ?? '',
-                          { duration: 15000 }
-                        )
-                      "
-                    >
-                      ⚠
-                    </button>
+                    <TrackSearchNotice
+                      :map-manager="props.mapManager"
+                      :notice="props.mapManager?.linearTrackManager.getAnalysisWarning(track.trackId)"
+                    />
                     <span class="badge text-bg-secondary">{{
                       track.type === "COOLER_WEIGHTS" ? "Weights" : track.type
                     }}</span>
@@ -665,6 +644,7 @@
 </template>
 
 <script setup lang="ts">
+import TrackSearchNotice from "../tracks/TrackSearchNotice.vue";
 import AdvancedSection from "@/app/ui/components/common/AdvancedSection.vue";
 import CommittedTrackInput from "@/app/ui/components/tracks/CommittedTrackInput.vue";
 import { reportFailure } from "@/app/ui/reportFailure";

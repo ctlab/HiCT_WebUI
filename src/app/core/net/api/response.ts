@@ -203,7 +203,8 @@ class TrackRenderResponse {
     public readonly error: string | null,
     public readonly statusMessage: string | null = null,
     public readonly analysisWarning: string | null = null,
-    public readonly samplingBpResolution?: number
+    public readonly samplingBpResolution?: number,
+    public readonly editedJoinCount?: number
   ) {}
 }
 

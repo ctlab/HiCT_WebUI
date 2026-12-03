@@ -125,8 +125,8 @@ class LinearTrackManager {
     vertical: { statusMessage: "No tracks loaded", trackCount: 0 },
   };
   private cacheEpoch = 0;
-  private readonly analysisWarnings = new Map<string, string>();
-  public getAnalysisWarning(trackId: string): string | undefined {
+  private readonly analysisWarnings = new Map<string, { detail: string; joinCount?: number }>();
+  public getAnalysisWarning(trackId: string) {
     return this.analysisWarnings.get(trackId);
   }
   private readonly lastTrackErrors = new Map<string, string>();
@@ -1227,16 +1227,16 @@ class LinearTrackManager {
         }, 1000);
       }
       response.tracks.forEach((track) => {
+        const previousWarning = this.analysisWarnings.get(track.trackId);
         if (
-          (this.analysisWarnings.get(track.trackId) ?? null) !==
-          track.analysisWarning
+          (previousWarning?.detail ?? null) !== track.analysisWarning ||
+          previousWarning?.joinCount !== track.editedJoinCount
         ) {
           if (track.analysisWarning) {
-            this.analysisWarnings.set(track.trackId, track.analysisWarning);
-            useNotificationCenterStore().add(
-              "warning",
-              `${track.name}: ${track.analysisWarning}`
-            );
+            this.analysisWarnings.set(track.trackId, {
+              detail: track.analysisWarning,
+              joinCount: track.editedJoinCount,
+            });
           } else this.analysisWarnings.delete(track.trackId);
           this.notifyTrackListChanged();
         }
@@ -1732,7 +1732,7 @@ class LinearTrackManager {
       // their inset, including after rotation on the vertical axis.
       ctx.textAlign = "left";
       ctx.textBaseline = "top";
-      const trackTitle = (track.analysisWarning ? "⚠ " : "") + track.name;
+      const trackTitle = track.name;
       if (orientation === "horizontal") {
         this.drawTrackTitle(
           ctx,

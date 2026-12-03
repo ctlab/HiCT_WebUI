@@ -261,11 +261,19 @@ const baseQuery = new TrackQueryResponseDTO({
       error: null,
       samplingBpResolution: 200,
     },
+    {
+      trackId: "search",
+      analysisWarning: "Hits are repositioned.",
+      editedJoinCount: 3,
+    },
   ],
 }).toEntity();
 assert.equal(baseQuery.displayGrid, "SEQUENCE_BP");
 assert.equal(baseQuery.sourceBpResolution, 100);
 assert.equal(baseQuery.tracks[0].samplingBpResolution, 200);
+assert.equal(baseQuery.tracks[0].editedJoinCount, undefined);
+assert.equal(baseQuery.tracks[1].editedJoinCount, 3);
+assert.equal(baseQuery.tracks[1].analysisWarning, "Hits are repositioned.");
 const descriptors = Array.from({ length: 4 }, (_, i) => ({
   contigId: i,
   contigName: "c" + i,

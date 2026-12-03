@@ -264,7 +264,9 @@ class TrackRenderResponseDTO extends InboundDTO<TrackRenderResponse> {
       (this.json["error"] as string) ?? null,
       (this.json["statusMessage"] as string) ?? null,
       (this.json["analysisWarning"] as string) ?? null,
-      this.json["samplingBpResolution"] as number | undefined
+      this.json["samplingBpResolution"] as number | undefined,
+      typeof this.json["editedJoinCount"] === "number" && Number.isSafeInteger(this.json["editedJoinCount"]) &&
+        this.json["editedJoinCount"] > 0 ? this.json["editedJoinCount"] : undefined
     );
   }
 }
