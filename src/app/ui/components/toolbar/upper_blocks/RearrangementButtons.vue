@@ -25,15 +25,10 @@
       class="btn btn-outline-primary"
       type="button"
       :disabled="!props.mapManager"
-      ref="reverseSelectionButton"
-      data-bs-toggle="popover"
-      data-bs-placement="right"
-      data-bs-html="true"
-      data-bs-title="Reverse Selection"
-      :title="props.mapManager ? undefined : 'Open a map to edit the assembly'"
+      :title="props.mapManager ? reverseHelp : 'Open a map to edit the assembly'"
+      :aria-description="props.mapManager ? reverseHelp : undefined"
       aria-label="Reverse Selection"
       aria-keyshortcuts="Shift+R"
-      data-bs-content="First select a range of contigs on the map using Shift + hold left mouse key. Then press this button to reverse a range covered by the selection"
       @click="props.mapManager?.eventManager.onReverseSelectionClicked()"
     >
       <i class="bi bi-arrow-repeat"></i>
@@ -79,8 +74,7 @@
 
 <script setup lang="ts">
 import type { ContactMapManager } from "@/app/core/mapmanagers/ContactMapManager";
-import { computed, onBeforeUnmount, onMounted, ref } from "vue";
-import { Popover } from "bootstrap";
+import { computed } from "vue";
 import { ActiveTool } from "@/app/core/mapmanagers/HiCViewAndLayersManager";
 
 const props = defineProps<{
@@ -104,32 +98,8 @@ const scissorsTitle = computed(() =>
     ? "Split contig: double-click a base boundary on the map. All sequence and original contact bins are retained. Undo restores the join."
     : "Split contig: then double-click a spot on the map. The contig is cut there and the one finest-resolution bin at that spot is removed. Undo restores it."
 );
-const reverseSelectionButton = ref<HTMLElement | null>(null);
-const popovers = ref<Popover[]>([]);
-
-onMounted(() => {
-  const sharedOptions = {
-    trigger: "hover focus" as const,
-    delay: { show: 1000, hide: 150 },
-    container: "body",
-    fallbackPlacements: ["right", "left", "top", "bottom"],
-  };
-  popovers.value = [reverseSelectionButton]
-    .map((buttonRef) =>
-      buttonRef.value
-        ? new Popover(buttonRef.value, {
-            ...sharedOptions,
-            customClass: "hict-toolbar-help-popover",
-          })
-        : null
-    )
-    .filter((popover): popover is Popover => popover !== null);
-});
-
-onBeforeUnmount(() => {
-  popovers.value.forEach((popover) => popover.dispose());
-  popovers.value = [];
-});
+const reverseHelp =
+  "First select a range of contigs on the map using Shift + hold left mouse key. Then press this button to reverse a range covered by the selection";
 
 function translocationClick() {
   props.mapManager?.eventManager.onMoveSelectionClicked();
