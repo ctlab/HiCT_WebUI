@@ -164,14 +164,17 @@ class LinearTrackManager {
     const map = this.mapManager.getMap();
     const view = this.mapManager.getView();
     this.moveEndListener = map.on("moveend", () => {
-      void this.render({ allowFetch: true });
+      if (this.hasVisibleTracks()) {
+        void this.render({ allowFetch: true });
+      }
     });
     this.centerListener = view.on("change:center", () => {
-      if (this.isViewInteracting()) {
+      if (this.hasVisibleTracks() && this.isViewInteracting()) {
         this.scheduleInteractiveRender();
       }
     });
     this.resolutionListener = view.on("change:resolution", () => {
+      if (!this.hasVisibleTracks()) return;
       if (this.isViewInteracting()) {
         this.scheduleInteractiveRender();
         return;
@@ -269,6 +272,10 @@ class LinearTrackManager {
 
   public getTracksSnapshot(): TrackSummaryResponse[] {
     return this.tracks.slice();
+  }
+
+  private hasVisibleTracks(): boolean {
+    return this.tracks.some((track) => track.visible);
   }
 
   public isTrackVisibleOnAxis(
