@@ -94,8 +94,6 @@
     >
       <span :style="{ width: progress + '%' }"></span>
     </div>
-    <p v-if="job.status === 'running' && resourceSummary" class="conversion-resources small text-muted mb-1"
-      title="Memory reserved by running conversion tasks">{{ resourceSummary }}</p>
     <div v-if="job.status === 'finished'" class="job-meta">
       <span
         >{{ basename(job.outputFilename) }} ·
@@ -118,6 +116,7 @@
       </span>
     </div>
     </template>
+    <p v-if="resourceSummary" class="conversion-resources small text-muted mb-1">{{ resourceSummary }}</p>
     <details
       v-if="job.logs.length"
       class="analysis-log-details"
@@ -194,7 +193,7 @@ const exportRows = computed(() => job.value?.exportResolutions.filter((level, in
   index < 5 || level.phase !== "done") ?? []);
 const hiddenFinishedLevels = computed(() => (job.value?.exportResolutions.length ?? 0) - exportRows.value.length);
 const compactCount = new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 });
-const resourceSummary = computed(() => formatConversionResources(job.value?.resources));
+const resourceSummary = computed(() => formatConversionResources(job.value?.resources, job.value?.status !== "running"));
 
 function exportPercent(level: MatrixExportResolution): number {
   if (level.phase === "done") return 100;

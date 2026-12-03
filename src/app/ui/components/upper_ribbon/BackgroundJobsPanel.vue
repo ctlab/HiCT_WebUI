@@ -86,6 +86,13 @@
               >
             </p>
             <p v-if="job.message">{{ job.message }}</p>
+            <p v-if="job.details?.conversionResources" class="small text-muted mb-1">
+              {{ formatConversionResources(job.details.conversionResources, job.state !== "running") }}
+            </p>
+            <details v-if="job.kind === 'conversion' && job.state !== 'submitted'" @toggle="showConversionLog(job, $event)">
+              <summary>Show log</summary>
+              <pre v-if="conversionLogs[job.id]" class="job-error small mt-2" aria-label="Conversion log">{{ conversionLogs[job.id] }}</pre>
+            </details>
             <div
               v-if="job.details?.warnings?.length"
               class="small text-warning-emphasis"
@@ -197,6 +204,7 @@ import { useEscDismissableDialog } from "@/app/ui/escapeDialogRegistry";
 import { extractErrorMessage } from "@/app/core/net/api/errorMessage";
 import type { JobOpenRequest } from "@/app/stores/backgroundJobsUiStore";
 import { reportFailure } from "@/app/ui/reportFailure";
+import { formatConversionResources } from "./converter/conversionResources";
 
 const props = defineProps<{ requests: RequestManager }>();
 const emit = defineEmits<{
@@ -207,6 +215,7 @@ const ui = useBackgroundJobsUiStore();
 const { show } = storeToRefs(ui);
 const dialog = ref<HTMLElement | null>(null);
 const jobs = ref<BackgroundJob[]>([]);
+const conversionLogs = ref<Record<string, string>>({});
 const statusError = ref("");
 function errorSummary(job: BackgroundJob): string {
   if (job.kind === "remote_blast")
@@ -334,6 +343,20 @@ async function cancel(job: BackgroundJob): Promise<void> {
     reportFailure("Cancel job", failure);
   }
 }
+async function showConversionLog(job: BackgroundJob, event: Event): Promise<void> {
+  const details = event.currentTarget as HTMLDetailsElement;
+  if (!details.open) return;
+  const requestGeneration = generation;
+  conversionLogs.value[job.id] = "Loading conversion log…";
+  try {
+    const result = await props.requests.getConversionJob(job.id.slice("conversion/".length));
+    if (!disposed && generation === requestGeneration)
+      conversionLogs.value[job.id] = result.logs.join("\n");
+  } catch (error) {
+    if (!disposed && generation === requestGeneration)
+      conversionLogs.value[job.id] = extractErrorMessage(error);
+  }
+}
 function open(output: BackgroundJobOutput, verifiedExample = false): void {
   ui.dismiss();
   emit("open", { output, verifiedExample });
@@ -351,6 +374,7 @@ watch(
   () => {
     ++generation;
     jobs.value = [];
+    conversionLogs.value = {};
     ui.closedConverterJobs.clear();
     ui.dismiss();
     void refresh();

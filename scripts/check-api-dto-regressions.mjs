@@ -232,7 +232,8 @@ assert.equal(legacyConversion.stageIndex, undefined);
 assert.equal(legacyConversion.stageCount, undefined);
 assert.deepEqual(legacyConversion.exportResolutions, []);
 assert.equal(legacyConversion.resources, undefined);
-const resources = { threads: 24, memoryBudgetBytes: 16000000000, reservedMemoryBytes: 5100000000 };
+const resources = { threads: 24, requestedThreads: 40, threadLimitReason: "limited by available CPUs",
+  memoryBudgetBytes: 16000000000, reservedMemoryBytes: 5100000000, peakReservedMemoryBytes: 5600000000 };
 const exportJob = new ConversionJobResponseDTO({
   exportMethod: "hictk",
   exportValidation: "passed",
@@ -245,6 +246,13 @@ assert.equal(exportJob.exportValidation, "passed");
 assert.deepEqual(exportJob.exportResolutions, [{ resolution: 5000, phase: "done", done: 12, total: 12 }]);
 assert.equal(exportJob.temporaryBytes, 0);
 assert.deepEqual(exportJob.resources, resources);
+const { formatConversionResources } = loadTypeScript(
+  resolve(projectRoot, "src/app/ui/components/upper_ribbon/converter/conversionResources.ts"),
+  { "@/app/core/sequence/formatEstimateBytes": loadTypeScript(resolve(projectRoot, "src/app/core/sequence/formatEstimateBytes.ts")) }
+);
+assert.match(formatConversionResources(resources), /^Threads: requested 40 · used 24 \(limited by available CPUs\) · Reserved memory: .+ of .+ GB$/);
+assert.match(formatConversionResources(resources, true), /Peak reserved memory: .+ GB$/);
+assert.equal(formatConversionResources({ requestedThreads: -1, threads: 4 }), "Threads: requested Automatic · used 4");
 const baseQuery = new TrackQueryResponseDTO({
   startBp: 3,
   endBp: 6,

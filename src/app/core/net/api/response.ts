@@ -57,8 +57,11 @@ export interface MatrixExportResolution {
 
 export interface ConversionJobResources {
   readonly threads: number;
-  readonly memoryBudgetBytes: number;
+  readonly requestedThreads?: number;
+  readonly threadLimitReason?: string;
+  readonly memoryBudgetBytes?: number;
   readonly reservedMemoryBytes?: number;
+  readonly peakReservedMemoryBytes?: number;
 }
 
 class ConversionJobResponse {

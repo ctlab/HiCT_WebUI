@@ -230,6 +230,7 @@ export interface BackgroundJob {
     currentFile?: string | null;
     warnings?: string[];
     exampleId?: string | null;
+    conversionResources?: import("./response").ConversionJobResources;
   } | null;
 }
 
