@@ -1,5 +1,6 @@
 export function trackFileType(path: string): string {
   const name = path.toLowerCase().replace(/(\.(?:bed|vcf|gff3?|gtf))\.gz$/, "$1");
+  if (/\.(bedgraph|bdg)(\.gz)?$/.test(name)) return "bedGraph";
   if (name.endsWith(".bw") || name.endsWith(".bigwig")) return "BigWig";
   const extension = name.split(".").at(-1);
   return /\.(?:bed|vcf|gff3?|gtf|bam)$/.test(name) ? extension!.toUpperCase() : "";
@@ -7,7 +8,7 @@ export function trackFileType(path: string): string {
 
 export function trackDisplayName(path: string): string {
   const filename = path.replaceAll("\\", "/").split("/").at(-1) ?? path;
-  return filename.replace(/\.(?:bed|vcf|gff3?|gtf)(?:\.gz)?$|\.(?:bam|bw|bigwig)$/i, "") || filename;
+  return filename.replace(/\.(?:bedgraph|bdg|bed|vcf|gff3?|gtf)(?:\.gz)?$|\.(?:bam|bw|bigwig)$/i, "") || filename;
 }
 
 export function trackFileSize(bytes: number): string {

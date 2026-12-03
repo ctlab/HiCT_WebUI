@@ -36,6 +36,11 @@
     @contextmenu.prevent="onContextMenu"
   >
     <canvas ref="trackCanvas"></canvas>
+    <template v-for="(track, index) in axisTracks" :key="'range-' + track.trackId">
+      <TrackSignalRange v-if="signalRanges[track.trackId]" :track-id="track.trackId"
+        :name="track.name" :range="signalRanges[track.trackId]" orientation="vertical"
+        :placement="{ left: 'calc(' + laneBounds[index].start * 100 + '% + 4px)', width: 'calc(' + (laneBounds[index].end - laneBounds[index].start) * 100 + '% - 8px)' }" />
+    </template>
     <div
       v-for="(track, index) in axisTracks"
       :key="'scroll-' + track.trackId"
@@ -99,6 +104,7 @@
     <div ref="statusOverlay" class="track-status-overlay"></div>
     <FloatingTrackTooltip
       :open="featureTooltipVisible"
+      :passive="featureTooltipIsSignal"
       :x="featureTooltipPoint.x"
       :y="featureTooltipPoint.y"
       @enter="cancelTooltipHide"
@@ -141,6 +147,8 @@
 
 <script setup lang="ts">
 import TrackLaneDivider from "./TrackLaneDivider.vue";
+import TrackSignalRange from "./TrackSignalRange.vue";
+import type { SignalTrackRange } from "@/app/core/mapmanagers/LinearTrackManager";
 import TrackSearchNotice from "./TrackSearchNotice.vue";
 import FloatingTrackTooltip from "./FloatingTrackTooltip.vue";
 import AxisContextMenu from "../common/AxisContextMenu.vue";
@@ -186,6 +194,7 @@ let draggingPointerId: number | null = null;
 let dragStartClientY = 0;
 let dragCenterY = 0;
 const scrollSizes = ref<Record<string, number>>({});
+const signalRanges = ref<Record<string, SignalTrackRange>>({});
 let scroller: HTMLElement | null = null;
 let crossStart = 0;
 let scrollStart = 0;
@@ -193,6 +202,7 @@ let direction: "cross" | "axis" | null = null;
 let pointerMoved = false;
 
 const featureTooltipVisible = ref(false);
+const featureTooltipIsSignal = ref(false);
 const featureTooltipTitle = ref("");
 const featureTooltipRange = ref("");
 const featureTooltipSecondary = ref("");
@@ -235,6 +245,7 @@ const bindCanvas = () => {
 const bindSubscriptions = () => {
   unsubscribeRenderState?.();
   unsubscribeTrackList?.();
+  signalRanges.value = {};
   axisTracks.value = props.mapManager?.linearTrackManager.getVisibleTracksForAxis("vertical") ?? [];
   if (statusOverlay.value) {
     statusOverlay.value.textContent = props.mapManager
@@ -250,6 +261,7 @@ const bindSubscriptions = () => {
       (state) => {
         trackDepth.value = trackHost.value?.clientWidth ?? 0;
         if (state.scrollSizes) scrollSizes.value = state.scrollSizes;
+        signalRanges.value = state.signalRanges ?? {};
         if (statusOverlay.value) {
           statusOverlay.value.textContent = state.statusMessage ?? "";
           statusOverlay.value.style.display = state.statusMessage
@@ -313,7 +325,7 @@ const onMouseMoveFeature = (event: MouseEvent): void => {
     !props.mapManager ||
     draggingPointerId !== null ||
     contextMenu.value ||
-    (event.target as Element).closest(".track-lane-divider")
+    (event.target as Element).closest(".track-lane-divider, .track-signal-range, .track-close-button")
   ) {
     hideFeatureTooltip();
     return;
@@ -333,11 +345,14 @@ const onMouseMoveFeature = (event: MouseEvent): void => {
     return;
   }
   featureTooltipPoint.value = { x: event.clientX, y: event.clientY };
+  featureTooltipIsSignal.value = hit.kind === "signal";
   featureTooltipTitle.value =
     hit.kind === "feature"
       ? hit.label ?? hit.featureType ?? hit.trackName
       : hit.trackName;
-  featureTooltipRange.value = formatHoverRange(hit);
+  featureTooltipRange.value = hit.kind === "signal"
+    ? props.mapManager.linearTrackManager.formatSignalHover(hit)
+    : formatHoverRange(hit);
   featureTooltipWarning.value = hit.kind === "feature" ? hit.attributes.analysisWarning ?? "" : "";
   const secondaryParts: string[] = [];
   if (hit.kind === "feature") {
@@ -350,7 +365,6 @@ const onMouseMoveFeature = (event: MouseEvent): void => {
     secondaryParts.push(hit.trackName);
     featureTooltipAttributes.value = formatFeatureAttributes(hit.attributes).filter((attribute) => attribute.key !== "analysisWarning");
   } else {
-    secondaryParts.push(`value ${formatTrackValue(hit.value)}`);
     if (hit.count > 1) {
       const baseGrid = props.mapManager.viewAndLayersManager.isSequenceScale;
       secondaryParts.push(
@@ -363,7 +377,6 @@ const onMouseMoveFeature = (event: MouseEvent): void => {
         }`
       );
     }
-    secondaryParts.push(hit.trackType);
     if (hit.samplingBpResolution)
       secondaryParts.push(
         `Native weights: ${hit.samplingBpResolution} bp bins`
@@ -372,16 +385,6 @@ const onMouseMoveFeature = (event: MouseEvent): void => {
   }
   featureTooltipSecondary.value = secondaryParts.join(" | ");
   featureTooltipVisible.value = true;
-};
-
-const formatTrackValue = (value: number): string => {
-  if (!Number.isFinite(value)) {
-    return "n/a";
-  }
-  if (Math.abs(value) >= 1000 || (value !== 0 && Math.abs(value) < 0.01)) {
-    return value.toExponential(3);
-  }
-  return value.toLocaleString(undefined, { maximumFractionDigits: 4 });
 };
 
 const formatFeatureAttributes = (

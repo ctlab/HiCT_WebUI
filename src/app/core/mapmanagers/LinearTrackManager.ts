@@ -60,6 +60,15 @@ import {
   type SequenceAxisSegment,
 } from "../visualization/sequenceTrackProjection";
 
+import { formatBp, formatSignal } from "@/app/core/format/formatSignal";
+
+export interface SignalTrackRange {
+  min: number;
+  max: number;
+  logBase?: string;
+  fixed: boolean;
+}
+
 export type TrackOrientation = "horizontal" | "vertical";
 type Orientation = TrackOrientation;
 type RenderedFeatureHit = {
@@ -925,6 +934,19 @@ class LinearTrackManager {
     return null;
   }
 
+  public formatSignalHover(hit: SignalHoverInfo): string {
+    const holder = this.mapManager.getContigDimensionHolder();
+    const start = holder.getContigLocusByBp(hit.startBp);
+    const end = holder.getContigLocusByBp(Math.max(hit.startBp, hit.endBp - 1));
+    const coordinate = `${start.contigName}:${formatBp(start.inContigBp + 1)}–${
+      start.contigName !== end.contigName ? end.contigName + ":" : ""
+    }${formatBp(end.inContigBp + 1)}`;
+    const summary = this.tracks.find(track => track.trackId === hit.trackId);
+    const name = hit.trackType === "BAM" || summary?.sourceFile.endsWith("/SQRT_COVERAGE")
+      ? "coverage" : hit.trackType === "COOLER_WEIGHTS" ? "weight" : "signal";
+    return `${coordinate} · ${name} ${formatSignal(hit.value)}`;
+  }
+
   public searchFeatureSuggestions(
     queryRaw: string,
     limit = 50
@@ -1581,6 +1603,7 @@ class LinearTrackManager {
     const labelLeft = (this.exportLabelBounds?.left ?? 0) * canvas.width;
     const labelBottom = (this.exportLabelBounds?.bottom ?? 1) * canvas.height;
     const scrollSizes: Record<string, number> = {};
+    const signalRanges: Record<string, SignalTrackRange> = {};
     tracks.forEach((track, trackIndex) => {
       const { start: laneStart, end: laneEnd } = laneBounds[trackIndex];
       const laneSize = laneEnd - laneStart;
@@ -1622,6 +1645,13 @@ class LinearTrackManager {
         useLogScale,
         logBase
       );
+      if (renderStyle === "SIGNAL") {
+        signalRanges[track.trackId] = {
+          ...signalRange,
+          logBase: useLogScale ? this.formatScaleLogBase(logBase) : undefined,
+          fixed: trackSummary?.rangeAuto === false,
+        };
+      }
       const crossSpan = Math.max(1, laneInnerEnd - laneInnerStart);
       const rows =
         renderStyle === "FEATURE" ? this.rowsFor(track.bins, bpResolution) : [];
@@ -1762,8 +1792,7 @@ class LinearTrackManager {
             if (renderStyle === "SIGNAL") {
               const normalizedValue = scaleTransform.normalize(bin.value ?? 0);
               const baseline = scaleTransform.normalize(0);
-              const x =
-                laneInnerEnd - crossSpan * Math.max(baseline, normalizedValue);
+              const x = laneInnerStart + crossSpan * Math.min(baseline, normalizedValue);
               const barWidth = crossSpan * Math.abs(normalizedValue - baseline);
               if (barWidth > 0)
                 ctx.fillRect(x, y0, Math.max(1, barWidth), y1 - y0);
@@ -1829,8 +1858,9 @@ class LinearTrackManager {
           ctx.moveTo(0, zero);
           ctx.lineTo(canvas.width, zero);
         } else {
-          ctx.moveTo(zero, 0);
-          ctx.lineTo(zero, canvas.height);
+          const lineX = laneInnerStart + crossSpan * scaleTransform.normalize(0);
+          ctx.moveTo(lineX, 0);
+          ctx.lineTo(lineX, canvas.height);
         }
         ctx.stroke();
       }
@@ -1842,7 +1872,7 @@ class LinearTrackManager {
       ctx.textBaseline = "top";
       const trackTitle = track.name;
       if (orientation === "horizontal") {
-        this.drawTrackTitle(
+        if (!publishState || renderStyle === "FEATURE") this.drawTrackTitle(
           ctx,
           trackTitle,
           labelLeft + 6,
@@ -1871,7 +1901,7 @@ class LinearTrackManager {
             textPalette
           );
         }
-        if ((track.renderStyle ?? "SIGNAL").toUpperCase() !== "FEATURE") {
+        if (renderStyle === "SIGNAL" && laneSize >= 36) {
           this.drawSignalScaleTicks(
             ctx,
             orientation,
@@ -1880,24 +1910,22 @@ class LinearTrackManager {
             laneInnerStart,
             laneInnerEnd,
             scaleTransform,
+            signalRange,
             canvas.width,
             canvas.height,
             textPalette
           );
         }
       } else {
-        ctx.save();
-        ctx.translate(laneStart + 10, labelBottom - 4);
-        ctx.rotate(-Math.PI / 2);
-        this.drawTrackTitle(
-          ctx,
-          trackTitle,
-          0,
-          0,
-          textPalette,
-          usesStrandColors ? strandColors : undefined
-        );
-        ctx.restore();
+        if (!publishState || renderStyle === "FEATURE") {
+          ctx.save();
+          ctx.translate(laneStart + 10, labelBottom - 4);
+          ctx.rotate(-Math.PI / 2);
+          this.drawTrackTitle(
+            ctx, trackTitle, 0, 0, textPalette, usesStrandColors ? strandColors : undefined
+          );
+          ctx.restore();
+        }
         if (track.error) {
           ctx.save();
           ctx.translate(laneStart + 22, labelBottom - 4);
@@ -1921,7 +1949,7 @@ class LinearTrackManager {
           );
           ctx.restore();
         }
-        if ((track.renderStyle ?? "SIGNAL").toUpperCase() !== "FEATURE") {
+        if (renderStyle === "SIGNAL" && laneSize >= 36) {
           this.drawSignalScaleTicks(
             ctx,
             orientation,
@@ -1930,6 +1958,7 @@ class LinearTrackManager {
             laneInnerStart,
             laneInnerEnd,
             scaleTransform,
+            signalRange,
             canvas.width,
             canvas.height,
             textPalette
@@ -1955,6 +1984,7 @@ class LinearTrackManager {
           : pendingMessage ?? statusMessage ?? "No signal in current view",
         trackCount: tracks.length,
         scrollSizes,
+        signalRanges,
       });
     return featureHits;
   }
@@ -2575,21 +2605,6 @@ class LinearTrackManager {
     return { startPx, endPx, visible };
   }
 
-  private formatScaleValue(value: number): string {
-    if (!Number.isFinite(value)) {
-      return "n/a";
-    }
-    if (value === 0) {
-      return "0";
-    }
-    if (Math.abs(value) >= 1000 || Math.abs(value) < 0.01) {
-      return value.toExponential(2);
-    }
-    if (Math.abs(value) >= 10) {
-      return value.toFixed(1);
-    }
-    return value.toFixed(3);
-  }
 
   private resolveTrackBackgroundColor(): string {
     const uiSettingsStore = useUiSettingsStore();
@@ -2682,145 +2697,92 @@ class LinearTrackManager {
     laneInnerStart: number,
     laneInnerEnd: number,
     scale: SignalScaleTransform,
+    range: Pick<SignalTrackRange, "min" | "max">,
     canvasWidth: number,
     canvasHeight: number,
-    textPalette: TrackTextPalette
+    palette: TrackTextPalette
   ): void {
-    const axisSpan = Math.max(1, laneInnerEnd - laneInnerStart);
-    const ticks = this.buildScaleTicks(scale, axisSpan);
-    if (ticks.length === 0) {
-      return;
-    }
-    ctx.fillStyle = textPalette.axis;
-    ctx.strokeStyle = textPalette.axisStroke;
-    ctx.font = "9px HiCT Mono";
-    const widestLabel = Math.max(
-      ...ticks.map(
-        (tick) =>
-          ctx.measureText(this.formatScaleValue(scale.display(tick))).width
-      )
-    );
-    let lastLabelCoord = Number.NEGATIVE_INFINITY;
-    const minLabelSpacing = 14;
+    const span = laneInnerEnd - laneInnerStart;
+    const min = formatSignal(range.min);
+    const max = formatSignal(range.max);
+    ctx.save();
+    ctx.font = "600 11px HiCT Sans";
+    ctx.textBaseline = "top";
+    const background = this.resolveTrackBackgroundColor();
+    const axisLeft = canvasWidth * (this.exportLabelBounds?.left ?? 0);
+    const axisRight = canvasWidth * (this.exportLabelBounds?.right ?? 1);
+    const axisTop = canvasHeight * (this.exportLabelBounds?.top ?? 0);
+    const axisBottom = canvasHeight * (this.exportLabelBounds?.bottom ?? 1);
+    const middle = this.buildScaleTicks(scale, span).filter(value => value > range.min && value < range.max)
+      .reduce<number | undefined>((best, value) => best === undefined ||
+        Math.abs(scale.normalize(value) - .5) < Math.abs(scale.normalize(best) - .5) ? value : best, undefined);
+    const middleText = middle === undefined ? undefined : formatSignal(middle);
+    ctx.strokeStyle = palette.axisStroke;
+    ctx.lineWidth = 1;
+
     if (orientation === "horizontal") {
-      ctx.textAlign = "right";
-      const right = canvasWidth * (this.exportLabelBounds?.right ?? 1);
-      const left = canvasWidth * (this.exportLabelBounds?.left ?? 0);
-      if (right - left < widestLabel + 18) return;
-      const labelX = right - 26;
-      ctx.fillStyle = this.resolveTrackBackgroundColor();
-      ctx.fillRect(
-        labelX - widestLabel - 13,
-        laneStart + 1,
-        widestLabel + 16,
-        laneEnd - laneStart - 2
-      );
-      ctx.fillStyle = textPalette.axis;
-      const tickX1 = labelX - widestLabel - 4;
-      const tickX0 = tickX1 - 7;
-      for (const tick of ticks) {
-        const normalized = scale.normalize(tick);
-        const y = laneInnerEnd - normalized * axisSpan;
-        const labelY = Math.max(laneStart + 2, Math.min(laneEnd - 12, y - 5));
-        if (
-          tick !== scale.maxValue &&
-          (Math.abs(y - lastLabelCoord) < minLabelSpacing ||
-            (tick !== scale.minValue && y - laneInnerStart < minLabelSpacing))
-        ) {
-          continue;
-        }
-        lastLabelCoord = y;
+      const top = Math.min(laneInnerStart, laneEnd - 22);
+      const bottom = laneInnerEnd;
+      const bandWidth = Math.ceil(Math.max(ctx.measureText(min).width, ctx.measureText(max).width,
+        middleText ? ctx.measureText(middleText).width : 0)) + 15;
+      if (axisRight - axisLeft >= bandWidth + 4 && bottom - top >= 12) {
+        const boundary = axisLeft + bandWidth;
+        ctx.fillStyle = background;
+        ctx.fillRect(axisLeft + 1, top, bandWidth, laneEnd - top - 1);
         ctx.beginPath();
-        ctx.moveTo(tickX0, y);
-        ctx.lineTo(tickX1, y);
+        ctx.moveTo(boundary, top);
+        ctx.lineTo(boundary, bottom);
         ctx.stroke();
-        this.drawOutlinedText(
-          ctx,
-          this.formatScaleValue(scale.display(tick)),
-          labelX,
-          labelY,
-          textPalette
-        );
+        ctx.textAlign = "right";
+        ctx.fillStyle = palette.axis;
+        const mark = (label: string, y: number, labelTop: number) => {
+          ctx.beginPath();
+          ctx.moveTo(boundary - 5, y);
+          ctx.lineTo(boundary, y);
+          ctx.stroke();
+          ctx.fillText(label, boundary - 7, labelTop);
+        };
+        mark(max, top + 1, top);
+        // Set both endpoints before considering an intermediate label.
+        mark(min, bottom, laneEnd - 11);
+        if (middle !== undefined && middleText) {
+          const y = bottom - scale.normalize(middle) * (bottom - top);
+          const labelY = y - 5;
+          if (labelY - top >= 14 && laneEnd - 11 - labelY >= 14) mark(middleText, y, labelY);
+        }
       }
-      if (scale.logScale) {
-        ctx.fillStyle = textPalette.axis;
-        ctx.font = "8px HiCT Mono";
+    } else {
+      const y = axisTop + (this.exportLabelBounds ? 6 : 82);
+      const width = laneEnd - laneStart;
+      if (axisBottom - y >= 16 && width > 0) {
+        ctx.fillStyle = background;
+        ctx.fillRect(laneStart + 1, y, width - 2, 16);
+        ctx.beginPath();
+        ctx.moveTo(laneStart + 3, y + 15);
+        ctx.lineTo(laneEnd - 3, y + 15);
+        ctx.stroke();
+        ctx.fillStyle = palette.axis;
+        const start = laneStart + 4;
+        const end = laneEnd - 4;
+        const minWidth = ctx.measureText(min).width;
+        const maxWidth = ctx.measureText(max).width;
+        // Fit both endpoint labels to the lane, including narrow user-resized lanes.
+        const available = Math.max(1, (end - start - 4) / 2);
         ctx.textAlign = "left";
-        this.drawOutlinedText(
-          ctx,
-          `log${this.formatScaleLogBase(scale.logBase)}`,
-          2,
-          Math.max(laneInnerStart, laneEnd - 12),
-          textPalette
-        );
+        ctx.fillText(min, start, y + 1, available);
+        ctx.textAlign = "right";
+        ctx.fillText(max, end, y + 1, available);
+        if (middle !== undefined && middleText) {
+          const x = laneInnerStart + scale.normalize(middle) * span;
+          const half = ctx.measureText(middleText).width / 2;
+          if (x - half - (start + minWidth) >= 14 && end - maxWidth - (x + half) >= 14) {
+            ctx.textAlign = "center";
+            ctx.fillText(middleText, x, y + 1);
+          }
+        }
       }
-      ctx.textAlign = "left";
-      return;
     }
-    const labelAxisY = canvasHeight * (this.exportLabelBounds?.top ?? 0) + 25;
-    const bottom = canvasHeight * (this.exportLabelBounds?.bottom ?? 1);
-    if (bottom - labelAxisY < widestLabel + 13) return;
-    ctx.fillStyle = this.resolveTrackBackgroundColor();
-    ctx.fillRect(
-      laneStart + 1,
-      labelAxisY,
-      laneEnd - laneStart - 2,
-      widestLabel + 12
-    );
-    ctx.fillStyle = textPalette.axis;
-    const markY0 = labelAxisY + widestLabel + 5;
-    const markY1 = markY0 + 6;
-    ctx.textAlign = "center";
-    for (const tick of ticks) {
-      const normalized = scale.normalize(tick);
-      const x = laneInnerEnd - normalized * axisSpan;
-      const ix = Math.max(laneInnerStart, Math.min(laneInnerEnd, x));
-      if (
-        tick !== scale.maxValue &&
-        (Math.abs(ix - lastLabelCoord) < minLabelSpacing ||
-          (tick !== scale.minValue && ix - laneInnerStart < minLabelSpacing))
-      ) {
-        continue;
-      }
-      lastLabelCoord = ix;
-      ctx.beginPath();
-      ctx.moveTo(ix, markY0);
-      ctx.lineTo(ix, markY1);
-      ctx.stroke();
-      ctx.save();
-      ctx.translate(
-        Math.max(laneStart + 2, Math.min(laneEnd - 12, ix - 4)),
-        labelAxisY + 1
-      );
-      ctx.rotate(-Math.PI / 2);
-      ctx.textAlign = "right";
-      this.drawOutlinedText(
-        ctx,
-        this.formatScaleValue(scale.display(tick)),
-        0,
-        0,
-        textPalette
-      );
-      ctx.restore();
-    }
-    if (scale.logScale) {
-      ctx.save();
-      ctx.fillStyle = textPalette.axis;
-      ctx.translate(
-        Math.max(laneStart + 2, laneEnd - 4),
-        Math.max(14, canvasHeight - 6)
-      );
-      ctx.rotate(-Math.PI / 2);
-      ctx.textAlign = "left";
-      this.drawOutlinedText(
-        ctx,
-        `log${this.formatScaleLogBase(scale.logBase)}`,
-        0,
-        0,
-        textPalette
-      );
-      ctx.restore();
-    }
+    ctx.restore();
   }
 
   private formatScaleLogBase(base: number): string {
@@ -3398,6 +3360,7 @@ type TrackLaneBounds = { start: number; end: number };
 
 type RenderState = {
   scrollSizes?: Record<string, number>;
+  signalRanges?: Record<string, SignalTrackRange>;
   statusMessage: string;
   trackCount: number;
 };

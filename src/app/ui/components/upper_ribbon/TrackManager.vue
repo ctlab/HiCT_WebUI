@@ -133,7 +133,7 @@
                       </label>
                       <div>
                         <label>Range</label>
-                        <select class="tm-input" :aria-label="`Range for ${row.name}`"
+                        <select class="tm-input" :data-track-range="row.id" :aria-label="`Range for ${row.name}`"
                           :value="row.track.rangeAuto ? 'auto' : 'manual'"
                           @change="onChangeRangeAuto(row.id, ($event.target as HTMLSelectElement).value === 'auto')">
                           <option value="auto">Auto</option><option value="manual">Min–max</option>
@@ -421,7 +421,7 @@ import { trackDisplayName, trackFileSize, trackFileType } from "../tracks/trackF
 import type { TrackImport, TrackImportFile } from "@/app/core/mapmanagers/LinearTrackManager";
 import { useEscDismissableDialog } from "@/app/ui/escapeDialogRegistry";
 import { storeToRefs } from "pinia";
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { toast } from "vue-sonner";
 
 const rootElement = ref<HTMLElement | null>(null);
@@ -429,6 +429,7 @@ useModalFocus(rootElement);
 
 const props = defineProps<{
   mapManager?: ContactMapManager;
+  rangeTrackId?: string;
 }>();
 
 const emit = defineEmits<{
@@ -443,10 +444,21 @@ const weightChoice = ref("");
 const isAddingTrack = ref(false);
 const secondaryDialog = ref<HTMLElement | null>(null);
 const details = ref<{ title: string; messages: readonly string[] }>();
-const expanded = ref("");
+const expanded = ref(props.rangeTrackId ?? "");
+watch(() => props.rangeTrackId, (trackId) => {
+  if (trackId) expanded.value = trackId;
+});
+
 const renaming = ref("");
 const draftName = ref("");
 const renameInput = ref<HTMLInputElement[]>([]);
+watch([rootElement, expanded], async ([root, trackId]) => {
+  if (!root || !trackId || trackId !== props.rangeTrackId) return;
+  await nextTick();
+  const control = Array.from(root.querySelectorAll<HTMLSelectElement>("[data-track-range]"))
+    .find(candidate => candidate.dataset.trackRange === trackId);
+  control?.focus();
+}, { flush: "post" });
 const filter = ref("");
 const dragTarget = ref("");
 let drag: { id: string; pointerId: number; start: number } | undefined;

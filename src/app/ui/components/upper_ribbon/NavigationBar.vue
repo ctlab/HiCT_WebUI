@@ -1055,7 +1055,8 @@
   <TrackManager
     v-if="trackManagerOpen"
     :map-manager="props.mapManager"
-    @dismissed="trackManagerOpen = null"
+    :range-track-id="activeTrackRange"
+    @dismissed="trackManagerOpen = null; activeTrackRange = undefined"
   />
   <LayerPipelineModal
     v-if="renderingPipelineOpen === 'layers' && props.mapManager"
@@ -3015,7 +3016,9 @@ watch(
 
 watch(() => props.mapManager, () => diagnosticsController?.abort());
 
-function openTrackManagerFromEvent(): void {
+const activeTrackRange = ref<string>();
+function openTrackManagerFromEvent(event: Event): void {
+  activeTrackRange.value = (event as CustomEvent<{ rangeTrackId?: string }>).detail?.rangeTrackId;
   trackManagerOpen.value = "tracks";
 }
 

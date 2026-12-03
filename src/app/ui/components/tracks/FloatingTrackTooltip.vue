@@ -5,6 +5,7 @@
       ref="panel"
       role="tooltip"
       class="track-feature-tooltip"
+      :class="{ 'track-signal-tooltip': passive }"
       :style="position"
       @mouseenter="$emit('enter')"
       @mouseleave="$emit('leave')"
@@ -25,7 +26,7 @@ import {
   onUpdated,
 } from "vue";
 import { placeFloatingPanel } from "@/app/core/visualization/floatingPanel";
-const props = defineProps<{ open: boolean; x: number; y: number }>();
+const props = defineProps<{ open: boolean; x: number; y: number; passive?: boolean }>();
 const emit = defineEmits<{ (event: "enter" | "leave" | "dismiss"): void }>();
 const panel = ref<HTMLElement>();
 const position = ref({ left: "12px", top: "12px" });
@@ -85,5 +86,8 @@ onBeforeUnmount(() => {
   line-height: 1.5;
   box-shadow: 0 8px 28px #0f172a40;
   pointer-events: auto;
+}
+.track-signal-tooltip {
+  pointer-events: none;
 }
 </style>
