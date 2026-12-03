@@ -34,6 +34,7 @@ import {
   LayerResolutionDescriptor,
 } from "../mapmanagers/HiCViewAndLayersManager";
 import ContigDimensionHolder from "../mapmanagers/ContigDimensionHolder";
+import { collapsedContigTooltip, isShortContigCollapsed } from "../mapmanagers/hiddenSelection";
 import { transform } from "ol/proj";
 import { storeToRefs } from "pinia";
 import { useStyleStore } from "@/app/stores/styleStore";
@@ -62,6 +63,9 @@ interface SequenceBreak {
   screen: number;
   bp: number;
   count: number;
+  shortCount: number;
+  shortBp: number;
+  resolution: number;
 }
 
 interface RulerLayout extends ReturnType<typeof buildRulerTicks> {
@@ -395,10 +399,14 @@ class RulerControl extends Control {
       (item) => item.count > 1 && axis >= item.start && axis < item.end
     );
     const locus = this.resolveRulerHover(event.offsetX, event.offsetY)?.html;
+    const otherCount = gap ? gap.count - gap.shortCount : 0;
     const details = gap
-      ? `${this.formatInteger(gap.bp)} bp hidden across ${gap.count} ${
-          gap.count === 1 ? "contig" : "contigs"
-        }`
+      ? [
+          gap.shortCount ? collapsedContigTooltip(gap.shortCount, gap.resolution) : "",
+          otherCount ? `${this.formatInteger(gap.bp - gap.shortBp)} bp hidden across ${otherCount} ${
+            otherCount === 1 ? "contig" : "contigs"
+          }` : "",
+        ].filter(Boolean).join("<br />")
       : band && locus
       ? `<strong>${band.count} contigs</strong><br />${locus}`
       : locus;
@@ -643,7 +651,7 @@ class RulerControl extends Control {
     const mode = this.rulerCoordinateMode.value;
     let scaffoldId: number | undefined;
     let hiddenBp = 0;
-    let hiddenCount = 0;
+    let hiddenCount = 0, shortCount = 0, shortBp = 0;
     const screenAt = (pixel: number) => mapStartScreen + pixel / fraction;
     const appendBreak = (screen: number) => {
       if (!hiddenCount) return;
@@ -651,10 +659,12 @@ class RulerControl extends Control {
       if (previous && screen - previous.screen < 8) {
         previous.count += hiddenCount;
         previous.bp += hiddenBp;
+        previous.shortCount += shortCount;
+        previous.shortBp += shortBp;
       } else {
-        breaks.push({ screen, count: hiddenCount, bp: hiddenBp });
+        breaks.push({ screen, count: hiddenCount, bp: hiddenBp, shortCount, shortBp, resolution });
       }
-      hiddenBp = hiddenCount = 0;
+      hiddenBp = hiddenCount = shortCount = shortBp = 0;
       scaffoldId = undefined;
     };
     for (let index = first; index <= last; index++) {
@@ -663,6 +673,10 @@ class RulerControl extends Control {
       if (prefix[index] === prefix[index + 1]) {
         hiddenBp += contigEnd - contigStart;
         hiddenCount++;
+        if (isShortContigCollapsed(holder, index, resolution)) {
+          shortCount++;
+          shortBp += contigEnd - contigStart;
+        }
         continue;
       }
       const startPx = Math.max(visibleStart, prefix[index]);

@@ -85,7 +85,9 @@
               </option>
               <option value="view" :disabled="!currentView">Current view</option>
             </select>
-            <p v-if="scopeWarning" class="alert alert-warning py-2" role="status">{{ scopeWarning }}</p>
+            <div v-if="scopeWarning.length" class="alert alert-warning py-2" role="status">
+              <div v-for="line in scopeWarning" :key="line">{{ line }}</div>
+            </div>
             <label for="sequence-overlay-detail" class="form-label">Finest detail</label>
             <select
               id="sequence-overlay-detail"
@@ -705,7 +707,9 @@ const scopeWarning = computed(() => {
   const size = holder.prefix_sum_bp.at(-1) ?? 0;
   const bounds = jobOptions.value.region ?? (scope.value === "assembly"
     ? { rowStart: 0, columnStart: 0, rowEnd: size, columnEnd: size } : undefined);
-  return bounds ? hiddenSelectionWarning(holder, bounds) : "";
+  return bounds
+    ? hiddenSelectionWarning(holder, bounds, view.currentViewState.resolutionDesciptor.bpResolution).dialogLines
+    : [];
 });
 const cost = ref<SequenceAnalysisEstimate | null>(null);
 const costError = ref("");

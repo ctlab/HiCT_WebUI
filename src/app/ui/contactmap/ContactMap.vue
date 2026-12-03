@@ -187,8 +187,13 @@ const props = defineProps<{
 }>();
 
 const warningBounds = computed(() => props.mapManager?.viewAndLayersManager.getRegionBounds());
-const hiddenWarning = computed(() => props.mapManager && warningBounds.value
-  ? hiddenSelectionWarning(props.mapManager.contigDimensionHolder, warningBounds.value) : "");
+const hiddenWarning = computed(() => {
+  const manager = props.mapManager;
+  return manager && warningBounds.value
+    ? hiddenSelectionWarning(manager.contigDimensionHolder, warningBounds.value,
+      manager.viewAndLayersManager.currentViewState.resolutionDesciptor.bpResolution).lines.join("\n")
+    : "";
+});
 const warningPosition = ref<{ left: string; top: string }>();
 watch(() => [props.mapManager, hiddenWarning.value, warningBounds.value] as const,
   ([manager, warning, bounds], _, cleanup) => {
@@ -281,7 +286,7 @@ const managerKey = computed(() => {
 <style scoped>
 .hidden-selection-warning { position: absolute; z-index: 6; transform: translate(-50%, -50%); }
 .hidden-selection-icon { background: var(--bs-warning-bg-subtle); color: var(--bs-warning-text-emphasis); padding: 2px 5px; border-radius: 4px; }
-.hidden-selection-tip { display: none; position: absolute; right: 0; top: 100%; width: max-content; max-width: 260px; padding: .35rem .55rem; border-radius: 4px; color: var(--bs-body-color); background: var(--bs-body-bg); border: 1px solid var(--bs-border-color); }
+.hidden-selection-tip { display: none; position: absolute; right: 0; top: 100%; width: max-content; max-width: 260px; padding: .35rem .55rem; border-radius: 4px; color: var(--bs-body-color); background: var(--bs-body-bg); border: 1px solid var(--bs-border-color); white-space: pre-line; }
 .hidden-selection-icon:hover + .hidden-selection-tip, .hidden-selection-icon:focus + .hidden-selection-tip { display: block; }
 .tl-hint {
   position: absolute;

@@ -29,6 +29,12 @@
           <span>{{ region.title }}</span>
           <span>{{ region.detail }}</span>
         </div>
+        <template v-if="regionWarning?.lines.length">
+          <div v-for="line in regionWarning.lines" :key="line" class="region-warning">{{ line }}</div>
+          <button v-if="!regionWarning.hidden.count && regionWarning.short.count" role="menuitem" @click="zoomToShortContigs">
+            Zoom in to show them
+          </button>
+        </template>
         <button role="menuitem" @click="zoomSelection">
           <i class="bi bi-fullscreen" aria-hidden="true"></i> Zoom to region
         </button>
@@ -320,6 +326,7 @@ import {
 } from "vue";
 import type { ContactMapManager } from "@/app/core/mapmanagers/ContactMapManager";
 import type { CoordinateFrame } from "@/app/core/mapmanagers/regionSelection";
+import { hiddenSelectionWarning } from "@/app/core/mapmanagers/hiddenSelection";
 import { formatLength } from "@/app/core/format/formatSignal";
 import {
   UngroupContigsFromScaffoldRequest,
@@ -382,6 +389,12 @@ const readOnly = computed(
 const region = computed(() =>
   items.value.find((item) => item.kind === "selection")
 );
+const regionWarning = computed(() => {
+  const { contigDimensionHolder, viewAndLayersManager } = props.mapManager;
+  const bounds = region.value && viewAndLayersManager.getRegionBounds();
+  if (bounds) return hiddenSelectionWarning(contigDimensionHolder, bounds,
+    viewAndLayersManager.currentViewState.resolutionDesciptor.bpResolution);
+});
 const contigs = computed(() =>
   items.value.filter((item) => item.kind === "contig")
 );
@@ -623,6 +636,14 @@ function isolateEntity(item: Item) {
 function zoomSelection() {
   items.value = [];
   props.mapManager.viewAndLayersManager.zoomToRegion();
+}
+function zoomToShortContigs() {
+  const centerBp = regionWarning.value?.shortCenterBp;
+  if (!centerBp) return;
+  items.value = [];
+  const view = props.mapManager.viewAndLayersManager;
+  const finest = view.getNativeResolutionDescriptor("PRIMARY", 0);
+  view.restoreViewPosition({ centerBp, resolution: finest.pixelResolution });
 }
 function isolate() {
   items.value = [];
@@ -1026,6 +1047,11 @@ useModalFocus(modalFocusElement, () => !!renaming.value);
 }
 .region-title span:last-child {
   font-weight: 500;
+}
+.region-warning {
+  padding: 2px 10px 4px;
+  color: var(--bs-warning-text-emphasis);
+  font-size: 11.5px;
 }
 .entity-detail {
   flex: 0 0 auto;

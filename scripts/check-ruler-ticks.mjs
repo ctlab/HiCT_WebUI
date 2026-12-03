@@ -36,9 +36,13 @@ const { default: Holder } = load(
   }
 );
 const ticks = load(`${core}/controls/rulerTicks.ts`);
+const hiddenSelection = load(`${core}/mapmanagers/hiddenSelection.ts`, {
+  "../format/formatSignal": load(`${core}/format/formatSignal.ts`),
+});
 const { RulerControl } = load(`${core}/controls/RulerControl.ts`, {
   "./rulerTicks": ticks,
   "../visualization/floatingPanel": {},
+  "../mapmanagers/hiddenSelection": hiddenSelection,
   "ol/control": { Control: class {} },
   "ol/proj": {},
   "@/app/stores/styleStore": {},
@@ -170,12 +174,18 @@ console.log(
 // At 50 kb an assembly coordinate can jump by a full major step at a
 // collapsed span. Capture the actual text calls on both ruler axes.
 const coarseBp = 50_000;
+const atBothLevels = (id, length, { hidden = false, short = false } = {}) => {
+  const contig = makeContig(id, length, { hidden });
+  contig.contigLengthBins.set(coarseBp, Math.ceil(length / coarseBp));
+  contig.presenceAtResolution.set(coarseBp, hidden || short ? ContigHideType.FORCED_HIDDEN : ContigHideType.FORCED_SHOWN);
+  return contig;
+};
 const coarseHolder = new Holder([
-  makeContig(0, 200_020_000, { binSize: coarseBp }),
+  atBothLevels(0, 200_020_000),
   ...Array.from({ length: 520 }, (_, index) =>
-    makeContig(index + 1, 48_000, { hidden: true, binSize: coarseBp })
+    atBothLevels(index + 1, 48_000, { short: true })
   ),
-  makeContig(521, 26_000_000, { binSize: coarseBp }),
+  atBothLevels(521, 26_000_000),
 ]);
 const coarseSize = coarseHolder.prefix_sum_px.get(coarseBp).at(-1);
 const coarseRuler = Object.create(RulerControl.prototype);
@@ -194,6 +204,9 @@ const coarseLayout = coarseRuler.getRulerLayout({
 assert.equal(coarseLayout.unit, "Mb");
 assert.equal(coarseLayout.breaks.length, 1);
 assert.equal(coarseLayout.breaks[0].count, 520);
+assert.equal(coarseLayout.breaks[0].shortCount, 520);
+assert.equal(hiddenSelection.collapsedContigTooltip(coarseLayout.breaks[0].shortCount, coarseBp),
+  "520 contigs shorter than one 50 kb bin. Zoom in to see them.");
 for (const direction of ["horizontal", "vertical"]) {
   coarseRuler.direction = direction;
   coarseRuler.canvas = direction === "horizontal"
@@ -222,6 +235,30 @@ for (const direction of ["horizontal", "vertical"]) {
 }
 
 console.log("Both ruler axes keep major labels separate at a collapsed span on the 50 kb grid.");
+
+const warningHolder = new Holder([
+  atBothLevels(0, 100_000),
+  atBothLevels(1, 4_000, { hidden: true }),
+  atBothLevels(2, 26_000, { short: true }),
+  atBothLevels(3, 100_000),
+]);
+const warn = (columnStart, columnEnd, rowStart, rowEnd, bp) =>
+  hiddenSelection.hiddenSelectionWarning(warningHolder, { columnStart, columnEnd, rowStart, rowEnd }, bp);
+const permanent = warn(98_000, 103_000, 102_000, 104_000, coarseBp);
+assert.deepEqual(Array.from(permanent.lines), ["Not shown at any zoom: no Hi-C data. 1 contig, 4 kb"]);
+const coarseOnly = warn(110_000, 130_000, 100, 200, coarseBp);
+assert.equal(coarseOnly.hidden.count, 0);
+assert.equal(coarseOnly.short.count, 1);
+assert.equal(coarseOnly.short.length, 20_000);
+assert.deepEqual(Array.from(coarseOnly.shortCenterBp), [120_000, 150]);
+const both = warn(98_000, 130_000, 99_000, 120_000, coarseBp);
+assert.equal(both.lines.length, 2);
+assert.equal(both.short.length, 26_000);
+assert.equal(both.hidden.length, 4_000);
+assert.equal(both.dialogLines.length, 2);
+const fine = warn(98_000, 130_000, 99_000, 120_000, resolution);
+assert.deepEqual(Array.from(fine.lines), Array.from(permanent.lines));
+console.log("Selection warnings distinguish the two visibility causes, avoid double-counting and follow zoom.");
 
 // Enumerate source-bin/base intersections independently of the mapping formula.
 for (const reversed of [false, true]) {
