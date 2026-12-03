@@ -3,6 +3,8 @@
     <i class="bi bi-x-octagon" aria-hidden="true"></i>
     <div>
       <b>This size cannot run here.</b> {{ estimate.hardLimitReason }}
+      <div>{{ resultSize }}</div>
+      <div>{{ temporarySize }}</div>
       <slot name="recovery" />
     </div>
   </div>
@@ -11,7 +13,7 @@
     <div>
       <div role="status">
         <div>{{ resultSize }}</div>
-        <div v-if="showTemporary">{{ temporarySize }}</div>
+        <div>{{ temporarySize }}</div>
         At {{ estimate.warningLevel.toLocaleString() }} bp, the worst-case result and temporary files
         could exceed the free-space budget ({{ formatEstimateBytes(estimate.diskBudgetBytes) }}).
         Dotplots are usually sparse, so this often fits. HiCT stops the job safely if free space runs low.
@@ -29,7 +31,7 @@
   <div v-else class="estimate-fit" role="status">
     <div :title="`${estimate.expectedBytes.toLocaleString()} bytes`">
       <div>{{ resultSize }}</div>
-      <div v-if="showTemporary" class="text-muted">{{ temporarySize }}</div>
+      <div class="text-muted">{{ temporarySize }}</div>
     </div>
     <span class="estimate-fit-status"><i class="bi bi-check-circle" aria-hidden="true"></i> fits</span>
   </div>
@@ -41,13 +43,8 @@ import type { SequenceAnalysisEstimate } from "@/app/core/net/api/SequenceAnalys
 import { formatEstimateBytes } from "@/app/core/sequence/formatEstimateBytes";
 
 const props = defineProps<{ estimate: SequenceAnalysisEstimate; acceptLargeOutput: boolean }>();
-const temporaryBytes = computed(() => props.estimate.temporaryBytes ?? 0);
-const showTemporary = computed(() => temporaryBytes.value > 0 && (
-  temporaryBytes.value >= Math.max(1024 ** 2, props.estimate.expectedBytes) ||
-  props.estimate.worstCaseBytes <= props.estimate.diskBudgetBytes && !!props.estimate.warningLevel
-));
 const resultSize = computed(() => `Result ≈ ${formatEstimateBytes(props.estimate.expectedBytes)} (at most ${formatEstimateBytes(props.estimate.worstCaseBytes)})`);
-const temporarySize = computed(() => `Needs about ${formatEstimateBytes(temporaryBytes.value)} of temporary disk space while running`);
+const temporarySize = computed(() => `Temporary space ≈ ${formatEstimateBytes(props.estimate.temporaryBytes ?? 0)} (freed after the job)`);
 defineEmits<{ (event: "update:acceptLargeOutput", value: boolean): void }>();
 </script>
 
