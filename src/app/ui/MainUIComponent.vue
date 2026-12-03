@@ -2260,7 +2260,7 @@ onMounted(() => {
   window.addEventListener("keydown", handleGlobalEscape, true);
   syncUiChromePalette();
   workspaceTimer = window.setInterval(() => {
-    void mapManager.value?.viewAndLayersManager.pollRegisteredLayerStyles();
+    void mapManager.value?.viewAndLayersManager.pollRegisteredLayerUpdates();
     void persistWorkspace();
   }, 1000);
 });

@@ -73,6 +73,7 @@ class CommonEventManager {
     layers.reapplyAxisScopes();
     layers.reconcileSelectionAfterAssemblyChange(selection, previousIds);
     this.mapManager.refreshOverviewMinimap();
+    void layers.pollRegisteredLayerUpdates("assembly");
   }
 
   private getSelectedContigBpRange(): {

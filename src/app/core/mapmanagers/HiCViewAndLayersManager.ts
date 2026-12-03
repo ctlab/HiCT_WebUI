@@ -2599,16 +2599,19 @@ class HiCViewAndLayersManager {
     return applied;
   }
 
-  private pollingLayerStyles = false;
+  private pollingLayerUpdates = false;
 
-  public async pollRegisteredLayerStyles(): Promise<void> {
-    if (this.pollingLayerStyles || this.layerStyleWrites.size || this.mapManager.isDisposed
-      || !useLayersStore().usesRegisteredRenderer) return;
-    this.pollingLayerStyles = true;
+  public async pollRegisteredLayerUpdates(reason: "timer" | "assembly" = "timer"): Promise<void> {
+    if (this.pollingLayerUpdates || this.mapManager.isDisposed || !this.layerStack) return;
+    const store = useLayersStore();
+    const hasGenerationMetadata = store.layers.some(layer => layer.generation !== undefined);
+    const canPollStyles = reason === "timer" && store.usesRegisteredRenderer && !this.layerStyleWrites.size;
+    if (!hasGenerationMetadata && !canPollStyles) return;
+    this.pollingLayerUpdates = true;
     try {
       await this.refreshRegisteredLayers(true);
     } finally {
-      this.pollingLayerStyles = false;
+      this.pollingLayerUpdates = false;
     }
   }
 
@@ -2620,6 +2623,9 @@ class HiCViewAndLayersManager {
       if (revision !== this.layerRequestRevision || !this.layerStack || !result.sources) return;
       const store = useLayersStore();
       if (poll) {
+        // Assembly edits can change the Regenerate scope with no style revision.
+        store.setGenerationMetadata(result.sources);
+        if (!store.usesRegisteredRenderer || this.layerStyleWrites.size) return;
         const previous = new Map(store.layers.map(layer => [layer.id, layer]));
         const changed = result.sources.filter(layer => {
           const before = previous.get(layer.id);
