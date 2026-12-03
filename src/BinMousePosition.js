@@ -142,6 +142,7 @@ export default class BinMousePosition extends MousePosition {
   constructor(opt_options) {
     super(opt_options);
     this.element.classList.add("hict-map-info-host");
+    this.element.hidden = true;
     this.readout = document.createElement("div");
     this.readout.className = "hict-map-info";
     this.readout.hidden = true;
@@ -330,7 +331,9 @@ export default class BinMousePosition extends MousePosition {
       this.layerResolutionHTML = rows;
     }
     this.readout.classList.toggle("hict-legend", !showInfo);
-    this.readout.classList.toggle("bottom-left", showInfo && osdSettings?.osdOverlayPosition === "bottom-left");
+    const bottomLeft = showInfo && osdSettings?.osdOverlayPosition === "bottom-left";
+    this.readout.classList.toggle("bottom-left", bottomLeft);
+    this.element.classList.toggle("bottom-left", bottomLeft);
     let html = "";
     if (hoverCoordinate) {
       if (!this.transform_) {
@@ -576,5 +579,6 @@ export default class BinMousePosition extends MousePosition {
       this.positionReadout.querySelector(".hict-info-more")?.focus({ preventScroll: true });
     }
     this.readout.hidden = !rows && !html;
+    this.element.hidden = this.readout.hidden;
   }
 }

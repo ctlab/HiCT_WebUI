@@ -3202,7 +3202,7 @@ class HiCViewAndLayersManager {
   public initializeMapControls(): void {
     this.mapManager.getMap().addControl(
       new BinMousePosition({
-        target: "hic-contact-map",
+        target: "hict-map-cards",
         projection: this.pixelProjection,
         dimension_holder: this.mapManager.getContigDimensionHolder(),
         scaffold_holder: this.mapManager.scaffoldHolder,

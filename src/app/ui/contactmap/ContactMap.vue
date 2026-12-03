@@ -52,56 +52,6 @@
         View overview job
       </button>
     </div>
-    <aside
-      v-if="props.mapManager?.alignmentDetail?.state.visible.value"
-      class="alignment-legend"
-      aria-label="Automatic FASTA alignment legend"
-    >
-      <strong>Automatic FASTA alignment</strong>
-      <p>
-        Local alignments between visible FASTA regions · updates with
-        navigation.
-      </p>
-      <label class="alignment-length"
-        >Minimum alignment length (bp)
-        <input
-          type="number"
-          min="1"
-          max="8192"
-          step="1"
-          :value="uiSettingsStore.alignmentMinimumLength"
-          @change="changeMinimumLength"
-        />
-      </label>
-      <ul>
-        <li v-for="marker in alignmentMarkers" :key="marker.id">
-          <svg viewBox="0 0 16 16" aria-hidden="true">
-            <path
-              :d="marker.path"
-              :fill="marker.filled ? marker.color : 'none'"
-              stroke="white"
-              stroke-width="4"
-              stroke-linejoin="round"
-            />
-            <path
-              :d="marker.path"
-              :fill="marker.filled ? marker.color : 'none'"
-              :stroke="marker.color"
-              stroke-width="2"
-              stroke-linejoin="round"
-            />
-          </svg>
-          {{ marker.label }}
-        </li>
-      </ul>
-      <p
-        v-if="props.mapManager.alignmentDetail.state.message.value"
-        role="status"
-        class="alignment-status"
-      >
-        {{ props.mapManager.alignmentDetail.state.message.value }}
-      </p>
-    </aside>
     <div v-if="translocationActive" class="tl-hint" role="status">
       <b>Translocation mode.</b> Click a triangle to move the selection there. Esc leaves.
       <template v-if="translocationTarget">
@@ -120,6 +70,58 @@
       aria-label="Contact map"
       @keydown.self="zoomFromKeyboard"
     >
+      <div id="hict-map-cards" class="map-card-stack">
+        <aside
+          v-if="props.mapManager?.alignmentDetail?.state.visible.value"
+          class="alignment-legend"
+          aria-label="Automatic FASTA alignment legend"
+        >
+          <strong>Automatic FASTA alignment</strong>
+          <p>
+            Local alignments between visible FASTA regions · updates with
+            navigation.
+          </p>
+          <label class="alignment-length"
+            >Minimum alignment length (bp)
+            <input
+              type="number"
+              min="1"
+              max="8192"
+              step="1"
+              :value="uiSettingsStore.alignmentMinimumLength"
+              @change="changeMinimumLength"
+            />
+          </label>
+          <ul>
+            <li v-for="marker in alignmentMarkers" :key="marker.id">
+              <svg viewBox="0 0 16 16" aria-hidden="true">
+                <path
+                  :d="marker.path"
+                  :fill="marker.filled ? marker.color : 'none'"
+                  stroke="white"
+                  stroke-width="4"
+                  stroke-linejoin="round"
+                />
+                <path
+                  :d="marker.path"
+                  :fill="marker.filled ? marker.color : 'none'"
+                  :stroke="marker.color"
+                  stroke-width="2"
+                  stroke-linejoin="round"
+                />
+              </svg>
+              {{ marker.label }}
+            </li>
+          </ul>
+          <p
+            v-if="props.mapManager.alignmentDetail.state.message.value"
+            role="status"
+            class="alignment-status"
+          >
+            {{ props.mapManager.alignmentDetail.state.message.value }}
+          </p>
+        </aside>
+      </div>
       <DotplotRegionOutlines v-if="props.mapManager" :key="managerKey" :map-manager="props.mapManager" />
     </div>
     <div v-if="hiddenWarning && warningPosition" class="hidden-selection-warning" :style="warningPosition">
@@ -311,16 +313,24 @@ const managerKey = computed(() => {
   outline: 2px solid var(--bs-primary);
   outline-offset: -2px;
 }
-.alignment-legend {
+.map-card-stack {
   position: absolute;
   z-index: 10;
-  bottom: 0.75rem;
-  right: 0.75rem;
+  inset: 0.75rem;
+  container-type: size;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: min(0.5rem, 8cqh);
+  pointer-events: none;
+}
+.alignment-legend {
   width: 20rem;
-  max-width: calc(100% - 1.5rem);
-  max-height: calc(100% - 1.5rem);
+  max-width: 100%;
+  min-height: 0;
+  margin-top: auto;
   overflow: auto;
-  padding: 0.65rem 0.8rem;
+  padding: clamp(2px, 4cqh, 0.65rem) 0.8rem;
   border: 1px solid #ffffff80;
   border-radius: 0.5rem;
   background: rgba(15, 23, 42, 0.86);
