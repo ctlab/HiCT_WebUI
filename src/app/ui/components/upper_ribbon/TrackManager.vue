@@ -185,6 +185,10 @@
                           <option value="READ_DENSITY">Read centers</option>
                         </select>
                       </label>
+                      <div v-else class="tm-style-hint">
+                        BAM tracks also show <strong>Depth</strong>: Aligned-base depth · Read centers.
+                        Log scale shows its base (log₂, ln, log₁₀).
+                      </div>
                     </div>
 
                     <TrackSearchNotice manager-row :map-manager="mapManager"
@@ -1181,6 +1185,7 @@ onBeforeUnmount(() => {
 .tm-style label { display: block; font-size: var(--track-caption); color: var(--tm-secondary); font-weight: 600; }
 .tm-style label:not(:has(.tm-input)) { margin-bottom: 3px; }
 .tm-style label > .tm-input { margin-top: 3px; }
+.tm-style-hint { grid-column: 3 / 5; align-self: end; font-size: 12px; color: var(--tm-muted); }
 .tm-input {
   width: 100%; min-width: 0; height: 30px; border: 1px solid var(--tm-border); border-radius: 6px;
   padding: 0 8px; font-size: 13px; font-weight: 400; background: var(--tm-bg); color: inherit;
@@ -1259,6 +1264,7 @@ onBeforeUnmount(() => {
   .tm-type-column, .tm-count-column { display: none; }
   .tm-folded { display: block; }
   .tm-style { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tm-style-hint { grid-column: 1 / -1; }
 }
 @media (max-width: 479px) {
   .tm { --tm-cols: 14px 18px minmax(0, 1fr) 26px 26px 26px; }
