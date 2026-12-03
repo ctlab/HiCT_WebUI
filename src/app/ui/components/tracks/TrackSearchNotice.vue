@@ -1,7 +1,8 @@
 <template>
-  <span v-if="notice" class="track-search-notice" :class="orientation" :style="placement" :title="notice.detail">
+  <span v-if="notice" class="track-search-notice" :class="[orientation, { 'manager-row': managerRow }]" :style="placement" :title="notice.detail">
+    <i v-if="managerRow" class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i>
     <span>Assembly edited since this search<template v-if="notice.joinCount !== undefined">
-      · {{ notice.joinCount }} {{ notice.joinCount === 1 ? "join" : "joins" }}</template> · </span>
+      · {{ notice.joinCount }} {{ notice.joinCount === 1 ? "join" : "joins" }}</template><template v-if="managerRow && notice.joinCount !== undefined">. Hits next to a join are marked.</template><template v-else> · </template></span>
     <button type="button" :title="notice.detail" @pointerdown.stop @click.stop="searchOpen = true">
       Rerun search…
     </button>
@@ -18,6 +19,7 @@ defineProps<{
   notice?: { detail: string; joinCount?: number };
   orientation?: "horizontal" | "vertical";
   placement?: CSSProperties;
+  managerRow?: boolean;
 }>();
 const searchOpen = ref(false);
 const SequenceSearchModal = defineAsyncComponent(() => import("../upper_ribbon/SequenceSearchModal.vue"));

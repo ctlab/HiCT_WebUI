@@ -24,7 +24,9 @@ import { useNotificationCenterStore } from "@/app/stores/notificationCenterStore
 import type { EventsKey } from "ol/events";
 import { unByKey } from "ol/Observable";
 import { transform } from "ol/proj";
-import { watch } from "vue";
+import { shallowReactive, shallowRef, watch } from "vue";
+import type { BackgroundJob, NormalizationWeightMode } from "../net/api/RequestManager";
+import { extractErrorMessage } from "../net/api/errorMessage";
 import type { ContactMapManager } from "./ContactMapManager";
 import { useStyleStore } from "@/app/stores/styleStore";
 import { useUiSettingsStore } from "@/app/stores/uiSettingsStore";
@@ -68,6 +70,15 @@ type RenderedFeatureHit = {
   crossStart: number;
   crossEnd: number;
 };
+export type TrackImportFile = { path: string; name: string; sizeBytes?: number };
+export type TrackImport = {
+  file: TrackImportFile;
+  id: string;
+  abort: AbortController;
+  error?: string;
+};
+type TrackRemoval = { track: TrackSummaryResponse; expiresAt: number };
+
 export interface AxisTrackVisibilityState {
   horizontalHidden: string[];
   verticalHidden: string[];
@@ -192,6 +203,9 @@ class LinearTrackManager {
 
   public dispose(): void {
     this.disposed = true;
+    for (const entry of this.trackImports.values()) entry.abort.abort();
+    this.trackImports.clear();
+    if (this.removeExpiry !== undefined) window.clearTimeout(this.removeExpiry);
     this.stopTrackBackgroundWatch();
     this.trackListRequestId++;
     if (this.moveEndListener) {
@@ -406,21 +420,88 @@ class LinearTrackManager {
     return summary.importWarnings;
   }
 
+  public readonly trackImports = shallowReactive(new Map<string, TrackImport>());
+  private importCounter = 0;
+
+  public queueTrackImport(file: TrackImportFile, name: string): void {
+    const previous = this.trackImports.get(file.path);
+    if (previous && !previous.error) return;
+    const abort = new AbortController();
+    const id = `open-track-${Date.now()}-${++this.importCounter}`;
+    const entry: TrackImport = { file, id, abort };
+    const requests = this.mapManager.networkManager.requestManager;
+    const started = Date.now();
+    const job: BackgroundJob = {
+      id, kind: "track_open", state: "running", canCancel: true, progress: null,
+      createdAtMs: started, startedAtMs: started, finishedAtMs: null,
+      message: "Opening", error: null, outputs: [], details: { title: file.name },
+    };
+    const cancel = () => abort.abort();
+    this.trackImports.set(file.path, entry);
+    requests.showLocalBackgroundJob(job, cancel);
+    // Removing the row immediately keeps the dialog responsive while the server cleans up.
+    abort.signal.addEventListener("abort", () => {
+      if (this.trackImports.get(file.path) === entry) this.trackImports.delete(file.path);
+    }, { once: true });
+    void requests.openTrack(file.path, name, undefined, { checkCompatibility: true, signal: abort.signal })
+      .then(async () => {
+        if (this.trackImports.get(file.path) === entry) this.trackImports.delete(file.path);
+        requests.showLocalBackgroundJob({ ...job, state: "finished", progress: 1,
+          canCancel: false, finishedAtMs: Date.now(), message: "Track added" }, cancel);
+        await this.refreshTrackList(false).catch(error => console.error("Failed to refresh 1D tracks", error));
+      }).catch(failure => {
+        const error = abort.signal.aborted ? null : extractErrorMessage(failure, "The file could not be opened.");
+        if (error && this.trackImports.get(file.path) === entry) {
+          this.trackImports.set(file.path, { ...entry, error });
+        }
+        requests.showLocalBackgroundJob({ ...job, state: error ? "failed" : "cancelled",
+          canCancel: false, finishedAtMs: Date.now(), message: error ? null : "Cancelled", error }, cancel);
+      });
+  }
+
   public async openCoolerWeightsTrack(
     name?: string,
-    source: "PRIMARY" | "SECONDARY" = "PRIMARY"
+    source: "PRIMARY" | "SECONDARY" = "PRIMARY",
+    mode?: NormalizationWeightMode
   ): Promise<void> {
     await this.mapManager.networkManager.requestManager.openCoolerWeightsTrack(
       name,
       undefined,
-      source
+      source,
+      mode
     );
-    await this.refreshTrackList();
+    await this.refreshTrackList(false);
   }
 
-  public async removeTrack(trackId: string): Promise<void> {
-    await this.mapManager.networkManager.requestManager.removeTrack(trackId);
-    await this.refreshTrackList();
+  public readonly lastRemoval = shallowRef<TrackRemoval>();
+  private removeExpiry: number | undefined;
+
+  public async removeTrack(trackId: string, allowUndo = false): Promise<void> {
+    const track = this.tracks.find(track => track.trackId === trackId);
+    const expiresAt = Date.now() + 10_000;
+    await this.mapManager.networkManager.requestManager.removeTrack(trackId, allowUndo ? "remove_with_undo" : undefined);
+    if (allowUndo && track && !this.disposed) {
+      window.clearTimeout(this.removeExpiry);
+      const previous = this.lastRemoval.value;
+      this.lastRemoval.value = { track, expiresAt };
+      if (previous) this.trackLogBases.delete(previous.track.trackId);
+      this.removeExpiry = window.setTimeout(() => {
+        this.trackLogBases.delete(trackId);
+        this.lastRemoval.value = undefined;
+      }, Math.max(0, expiresAt - Date.now()));
+    }
+    await this.refreshTrackList(false);
+  }
+
+  public async undoRemoveTrack(): Promise<void> {
+    const removed = this.lastRemoval.value;
+    if (!removed) return;
+    await this.mapManager.networkManager.requestManager.removeTrack(removed.track.trackId, "undo_remove");
+    if (this.lastRemoval.value === removed) {
+      window.clearTimeout(this.removeExpiry);
+      this.lastRemoval.value = undefined;
+    }
+    await this.refreshTrackList(false);
   }
 
   public async reorderTrack(
@@ -726,7 +807,7 @@ class LinearTrackManager {
   private syncTrackRenderSettings(): void {
     const existingIds = new Set(this.tracks.map((track) => track.trackId));
     for (const trackId of [...this.trackLogBases.keys()]) {
-      if (!existingIds.has(trackId)) {
+      if (!existingIds.has(trackId) && this.lastRemoval.value?.track.trackId !== trackId) {
         this.trackLogBases.delete(trackId);
       }
     }
@@ -1302,6 +1383,33 @@ class LinearTrackManager {
     vertical: new Map<string, number>(),
   };
 
+  private readonly signalDisplay = new Set<string>();
+
+  public isSignalDisplay(track: TrackSummaryResponse): boolean {
+    return track.renderStyle !== "FEATURE" || this.signalDisplay.has(track.trackId);
+  }
+
+  public setSignalDisplay(trackId: string, signal: boolean): void {
+    if (signal) this.signalDisplay.add(trackId);
+    else this.signalDisplay.delete(trackId);
+    this.notifyTrackListChanged();
+    void this.render({ allowFetch: false });
+  }
+
+  public getTrackHeightPreset(trackId: string): number | undefined {
+    const vertical = this.laneWeights.vertical.get(trackId) ?? 1;
+    const horizontal = this.laneWeights.horizontal.get(trackId) ?? 1;
+    return vertical === horizontal ? vertical : undefined;
+  }
+
+  public setTrackHeightPreset(trackId: string, scale: number): void {
+    for (const orientation of ["horizontal", "vertical"] as const) {
+      this.laneWeights[orientation].set(trackId, scale);
+      this.scheduleTrackRedraw(orientation);
+    }
+    this.notifyTrackListChanged();
+  }
+
   public getTrackLaneBounds(
     orientation: Orientation,
     trackIds: readonly string[]
@@ -1427,8 +1535,8 @@ class LinearTrackManager {
     const responseTracks = (response.tracks ?? []).filter((track) =>
       this.isTrackVisibleOnAxis(track.trackId, visibilityOrientation)
     );
-    const tracks: TrackRenderResponse[] =
-      responseTracks.length > 0 ? responseTracks : fallbackTracks;
+    const tracks: TrackRenderResponse[] = (responseTracks.length > 0 ? responseTracks : fallbackTracks).map(track =>
+      this.signalDisplay.has(track.trackId) ? { ...track, renderStyle: "SIGNAL" } : track);
     const featureHits: RenderedFeatureHit[] = [];
     const laneBounds = this.trackLanePixels(canvas, orientation, tracks, publishState);
     if (publishState)

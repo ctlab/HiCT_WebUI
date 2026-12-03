@@ -1227,3 +1227,27 @@ assert.throws(
 console.log(
   "RID recovery uses a distinct download-only route and preserves pasted queries for local verification."
 );
+
+for (const [name, path, options, expected] of [
+  ["ListDirectoryRequest", "/list_directory", { directory: "tracks", trackPicker: true },
+    { directory: "tracks", trackPicker: true }],
+  ["OpenTrackRequest", "/tracks/open", { filename: "genes.gff3", name: "genes", checkCompatibility: true },
+    { filename: "genes.gff3", name: "genes", checkCompatibility: true }],
+  ["OpenCoolerWeightsTrackRequest", "/tracks/open_cooler_weights", { source: "SECONDARY", mode: "SQRT_COVERAGE" },
+    { source: "SECONDARY", mode: "SQRT_COVERAGE" }],
+  ["RemoveTrackRequest", "/tracks/remove", { trackId: "trk_4", action: "undo_remove" },
+    { trackId: "trk_4", action: "undo_remove" }],
+  ["RemoveTrackRequest", "/tracks/remove", { trackId: "trk_4" }, { trackId: "trk_4" }],
+]) {
+  const request = new retrievalRequests[name](options);
+  assert.equal(request.requestPath, path);
+  const body = retrievalDtos.HiCTAPIRequestDTO.toDTOClass(request).toDTO();
+  assert.deepEqual(JSON.parse(JSON.stringify(body)), expected);
+}
+
+const trackCatalog = loadTypeScript(resolve(projectRoot, "src/app/core/net/dto/responseDTO.ts"));
+assert.equal(new trackCatalog.FileEntryResponseDTO({ path: "reads.bam", trackRejection: "Needs .bai index" })
+  .toEntity().trackRejection, "Needs .bai index");
+assert.equal(new trackCatalog.TrackSummaryResponseDTO({ trackId: "trk_4", fileSizeBytes: 25 })
+  .toEntity().fileSizeBytes, 25);
+console.log("Track picker rejection, source size, strict import, explicit weights and reversible removal DTOs passed.");

@@ -20,7 +20,7 @@
  -->
 
 <template>
-  <div class="file-selection-table">
+  <div class="file-selection-table" @keydown.enter="onConfirm">
     <DataTable
       :value="tableRows"
       :paginator="tableRows.length > 100"
@@ -29,7 +29,7 @@
       class="p-datatable-sm file-selection-datatable"
       column-resize-mode="fit"
       removable-sort
-      resizable-columns
+      :resizable-columns="!showType"
       responsive-layout="scroll"
       row-hover
       scrollable
@@ -44,7 +44,7 @@
         header=""
         body-class="selection-cell"
         header-class="selection-cell"
-        style="width: 3rem; min-width: 3rem"
+        :style="showType ? 'width: 44px; min-width: 44px' : 'width: 3rem; min-width: 3rem'"
       >
         <template #header>
           <input
@@ -59,13 +59,15 @@
         </template>
         <template #body="{ data }">
           <input
+            v-if="data.type !== 'directory' || !props.showType"
             :aria-label="`Select ${data.name}`"
             :checked="isSelected(data.path)"
             class="form-check-input file-row-checkbox"
-            :disabled="data.type === 'directory'"
+            :disabled="data.type === 'directory' || !!data.disabledReason"
+            :title="data.disabledReason"
             type="checkbox"
             @click.stop="selectPath(data.path, $event)"
-            @keydown.space.stop.prevent="selectPath(data.path)"
+            @keydown.space.stop.prevent="selectPath(data.path, $event)"
           />
         </template>
       </Column>
@@ -73,14 +75,14 @@
         field="name"
         header="Name"
         sortable
-        style="min-width: 14rem; width: 24%"
+        :style="showType ? undefined : 'min-width: 14rem; width: 24%'"
       >
         <template #body="{ data }">
           <span class="file-name-cell">
-            <i :class="data.iconClass" aria-hidden="true"></i>
+            <i v-if="!showType || data.type === 'directory'" :class="data.iconClass" aria-hidden="true"></i>
             <span
               :title="data.name"
-              :tabindex="props.multiSelect ? undefined : 0"
+              :tabindex="!props.multiSelect || (props.showType && data.type === 'directory') ? 0 : undefined"
               @keydown.enter.stop.prevent="onRowDoubleClick({ data })"
               >{{ data.name }}</span
             >
@@ -90,8 +92,13 @@
               title="Symbolic link"
               >link</span
             >
+            <span v-if="data.disabledTag" class="file-entry-tag" :title="data.disabledReason"
+              :class="{ added: data.disabledTag === 'Added' }">{{ data.disabledTag }}</span>
           </span>
         </template>
+      </Column>
+      <Column v-if="showType" header="Type" field="typeLabel" sortable body-class="file-type-column" style="width: 90px">
+        <template #body="{ data }">{{ data.typeLabel }}</template>
       </Column>
       <Column
         v-if="showPath"
@@ -124,7 +131,7 @@
         sortable
         body-class="numeric-cell"
         header-class="numeric-cell"
-        style="min-width: 7rem; width: 12%"
+        :style="showType ? 'width: 90px' : 'min-width: 7rem; width: 12%'"
       >
         <template #body="{ data }">
           {{ data.sizeLabel }}
@@ -137,7 +144,7 @@
         sortable
         body-class="numeric-cell"
         header-class="numeric-cell"
-        style="min-width: 12rem; width: 16%"
+        :style="showType ? 'width: 120px' : 'min-width: 12rem; width: 16%'"
       >
         <template #body="{ data }">
           {{ data.modifiedLabel }}
@@ -169,12 +176,16 @@ type FileSelectionTableRow = {
   statusClass: string;
   type: "file" | "directory";
   symbolicLink: boolean;
+  typeLabel: string;
+  disabledReason?: string;
+  disabledTag?: string;
 };
 
 const emit = defineEmits<{
   (e: "update:selectedPath", path: string): void;
   (e: "update:selectedPaths", paths: string[]): void;
   (e: "activate", path: string): void;
+  (e: "confirm"): void;
 }>();
 
 const props = withDefaults(
@@ -186,6 +197,8 @@ const props = withDefaults(
     emptyMessage?: string;
     scrollHeight?: string;
     showPath?: boolean;
+    showType?: boolean;
+    keyboardConfirm?: boolean;
     showStatus?: boolean;
     showSize?: boolean;
     showModified?: boolean;
@@ -218,20 +231,26 @@ const tableRows = computed<FileSelectionTableRow[]>(() =>
       name,
       sizeBytes: entry.sizeBytes ?? -1,
       modifiedAtMs: entry.modifiedAtMs ?? 0,
-      sizeLabel: formatBytes(entry.sizeBytes ?? -1),
-      modifiedLabel: formatTimestamp(entry.modifiedAtMs ?? 0),
+      sizeLabel: props.showType && type === "directory" ? "" : formatBytes(entry.sizeBytes ?? -1),
+      modifiedLabel: props.showType
+        ? entry.modifiedAtMs && Number.isFinite(entry.modifiedAtMs) ? new Date(entry.modifiedAtMs).toISOString().slice(0, 10) : ""
+        : formatTimestamp(entry.modifiedAtMs ?? 0),
       extension,
       iconClass: entry.iconClass ?? iconClassForPath(path, extension, type),
       statusLabel: props.statusLabel?.(path) ?? "",
       statusClass: props.statusClass?.(path) ?? "",
       type,
       symbolicLink: Boolean(entry.symbolicLink),
+      typeLabel: entry.typeLabel ?? "",
+      disabledReason: entry.disabledReason,
+      disabledTag: entry.disabledTag,
     };
   })
 );
 
 const rowClass = (row: FileSelectionTableRow): Record<string, boolean> => ({
   "file-selection-row-selected": isSelected(row.path),
+  "file-selection-row-disabled": !!row.disabledReason,
 });
 
 const activeRows = computed(() =>
@@ -241,7 +260,7 @@ const activeRows = computed(() =>
 const selectedPathSet = computed(() => new Set(props.selectedPaths));
 const listedFiles = computed(() =>
   activeRows.value
-    .filter((row) => row.type !== "directory")
+    .filter((row) => row.type !== "directory" && !row.disabledReason)
     .map((row) => row.path)
 );
 const allListedSelected = computed(
@@ -268,8 +287,16 @@ const isSelected = (path: string): boolean =>
     ? selectedPathSet.value.has(path)
     : path === props.selectedPath;
 
-const selectPath = (path: string, event?: MouseEvent): void => {
+const onConfirm = (event: KeyboardEvent): void => {
+  if (!props.keyboardConfirm || event.defaultPrevented) return;
+  if ((event.target as HTMLElement).closest(".file-name-cell, .p-paginator, .p-column-header-content")) return;
+  event.preventDefault();
+  emit("confirm");
+};
+
+const selectPath = (path: string, event?: Pick<MouseEvent, "shiftKey">): void => {
   const row = tableRows.value.find((candidate) => candidate.path === path);
+  if (row?.disabledReason) return;
   if (row?.type === "directory") {
     emit("activate", path);
     return;
@@ -281,7 +308,7 @@ const selectPath = (path: string, event?: MouseEvent): void => {
   emit("update:selectedPath", path);
 };
 
-const togglePath = (path: string, event?: MouseEvent): void => {
+const togglePath = (path: string, event?: Pick<MouseEvent, "shiftKey">): void => {
   const selected = new Set(props.selectedPaths ?? []);
   if (event?.shiftKey && lastSelectedPath.value) {
     const rows = activeRows.value;
@@ -293,7 +320,7 @@ const togglePath = (path: string, event?: MouseEvent): void => {
       const max = Math.max(start, end);
       for (let i = min; i <= max; i++) {
         const rowPath = rows[i]?.path;
-        if (!rowPath || rows[i].type === "directory") {
+        if (!rowPath || rows[i].type === "directory" || rows[i].disabledReason) {
           continue;
         }
         if (shouldSelect) {
@@ -340,7 +367,7 @@ const onRowClick = (event: {
 
 const onRowDoubleClick = (event: { data?: FileSelectionTableRow }): void => {
   const path = event.data?.path;
-  if (path !== undefined) {
+  if (path !== undefined && !event.data?.disabledReason) {
     if (!props.multiSelect) {
       selectPath(path);
     }
@@ -474,6 +501,25 @@ const formatTimestamp = (timestampMs: number): string => {
 .file-selection-datatable
   :deep(.p-datatable-tbody > tr.file-selection-row-selected > td) {
   background: rgba(56, 132, 255, 0.16);
+}
+.file-selection-datatable :deep(.file-selection-row-disabled > td) {
+  color: var(--hict-ui-muted, #667085);
+}
+.file-selection-datatable :deep(.selection-cell:focus-within) {
+  box-shadow: inset 3px 0 var(--hict-primary);
+}
+.file-entry-tag {
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 650;
+  color: var(--hict-warning);
+  background: var(--hict-warning-soft);
+  white-space: nowrap;
+}
+.file-entry-tag.added {
+  color: var(--hict-success, #067647);
+  background: var(--hict-success-soft, #ecfdf3);
 }
 
 .file-selection-datatable :deep(.p-datatable-tbody > tr:hover > td) {

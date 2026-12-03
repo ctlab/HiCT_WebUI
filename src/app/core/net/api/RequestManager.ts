@@ -1372,8 +1372,8 @@ class RequestManager {
       );
   }
 
-  public async listDirectory(directory = ""): Promise<FileEntryResponse[]> {
-    return this.sendRequest(new ListDirectoryRequest({ directory }))
+  public async listDirectory(directory = "", trackPicker?: boolean): Promise<FileEntryResponse[]> {
+    return this.sendRequest(new ListDirectoryRequest({ directory, trackPicker }))
       .then((response) => response.data as Record<string, unknown>[])
       .then((items) =>
         items.map((item) => new FileEntryResponseDTO(item).toEntity())
@@ -1444,9 +1444,13 @@ class RequestManager {
   public async openTrack(
     filename: string,
     name?: string,
-    color?: string
+    color?: string,
+    options?: { signal?: AbortSignal; checkCompatibility?: boolean }
   ): Promise<TrackSummaryResponse> {
-    return this.sendRequest(new OpenTrackRequest({ filename, name, color }))
+    return this.sendRequest(
+      new OpenTrackRequest({ filename, name, color, checkCompatibility: options?.checkCompatibility }),
+      { signal: options?.signal }
+    )
       .then((response) => response.data)
       .then((json) => new TrackSummaryResponseDTO(json).toEntity());
   }
@@ -1498,18 +1502,35 @@ class RequestManager {
   }
 
   public readonly backgroundResultDelivery = new BackgroundResultDelivery();
+  private readonly localJobs = new Map<string, { job: BackgroundJob; cancel: () => void }>();
+
+  public showLocalBackgroundJob(job: BackgroundJob, cancel: () => void): void {
+    this.localJobs.set(job.id, { job, cancel });
+    const finished = [...this.localJobs.values()].filter(({ job }) => job.finishedAtMs !== null);
+    for (const entry of finished.slice(0, Math.max(0, finished.length - 20))) {
+      this.localJobs.delete(entry.job.id);
+    }
+  }
 
   public async backgroundJobs(): Promise<BackgroundJob[]> {
     return this.sendRequest(new BackgroundJobsRequest(), {
       method: "GET",
     }).then((response) => {
-      const jobs = response.data as BackgroundJob[];
+      const jobs = [
+        ...(response.data as BackgroundJob[]),
+        ...Array.from(this.localJobs.values(), ({ job }) => job),
+      ];
       void this.backgroundResultDelivery.process(jobs);
       return jobs;
     });
   }
 
   public async cancelBackgroundJob(id: string): Promise<void> {
+    const local = this.localJobs.get(id);
+    if (local) {
+      local.cancel();
+      return;
+    }
     await this.sendRequest(new CancelBackgroundJobRequest(id));
   }
 
@@ -1637,10 +1658,11 @@ class RequestManager {
   public async openCoolerWeightsTrack(
     name?: string,
     color?: string,
-    source?: "PRIMARY" | "SECONDARY"
+    source?: "PRIMARY" | "SECONDARY",
+    mode?: NormalizationWeightMode
   ): Promise<TrackSummaryResponse> {
     return this.sendRequest(
-      new OpenCoolerWeightsTrackRequest({ name, color, source })
+      new OpenCoolerWeightsTrackRequest({ name, color, source, mode })
     )
       .then((response) => response.data)
       .then((json) => new TrackSummaryResponseDTO(json).toEntity());
@@ -1694,8 +1716,8 @@ class RequestManager {
       .then((json) => new TrackSummaryResponseDTO(json).toEntity());
   }
 
-  public async removeTrack(trackId: string): Promise<void> {
-    await this.sendRequest(new RemoveTrackRequest({ trackId }));
+  public async removeTrack(trackId: string, action?: "remove_with_undo" | "undo_remove"): Promise<void> {
+    await this.sendRequest(new RemoveTrackRequest({ trackId, action }));
   }
 
   public async reorderTrack(

@@ -157,7 +157,8 @@ class TrackSummaryResponse {
     public readonly rangeMin: number,
     public readonly rangeMax: number,
     /** Records skipped or corrected while reading the file. Empty when nothing was changed. */
-    public readonly importWarnings: readonly string[] = []
+    public readonly importWarnings: readonly string[] = [],
+    public readonly fileSizeBytes?: number
   ) {}
 }
 
@@ -304,7 +305,8 @@ class FileEntryResponse {
     public readonly modifiedAtMs: number,
     public readonly extension: string,
     public readonly type: "file" | "directory" = "file",
-    public readonly symbolicLink: boolean = false
+    public readonly symbolicLink: boolean = false,
+    public readonly trackRejection?: string
   ) {}
 }
 

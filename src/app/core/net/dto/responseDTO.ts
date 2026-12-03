@@ -195,7 +195,8 @@ class TrackSummaryResponseDTO extends InboundDTO<TrackSummaryResponse> {
       Number(this.json["rangeMax"] ?? 1),
       Array.isArray(this.json["importWarnings"])
         ? (this.json["importWarnings"] as unknown[]).map(String)
-        : []
+        : [],
+      this.json["fileSizeBytes"] as number | undefined
     );
   }
 }
@@ -389,7 +390,8 @@ class FileEntryResponseDTO extends InboundDTO<FileEntryResponse> {
       (this.json["modifiedAtMs"] as number) ?? 0,
       (this.json["extension"] as string) ?? "",
       (this.json["type"] as string) === "directory" ? "directory" : "file",
-      Boolean(this.json["symbolicLink"] ?? false)
+      Boolean(this.json["symbolicLink"] ?? false),
+      this.json["trackRejection"] as string | undefined
     );
   }
 }

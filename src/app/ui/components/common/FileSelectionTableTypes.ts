@@ -31,4 +31,7 @@ export type FileSelectionTableEntry = {
   iconClass?: string;
   type?: "file" | "directory";
   symbolicLink?: boolean;
+  typeLabel?: string;
+  disabledReason?: string;
+  disabledTag?: string;
 };

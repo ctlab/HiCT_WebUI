@@ -227,6 +227,7 @@ class ListDirectoryRequest implements HiCTAPIRequest {
   public constructor(
     public readonly options: {
       readonly directory: string;
+      readonly trackPicker?: boolean;
     }
   ) {}
 }
@@ -866,6 +867,7 @@ class OpenTrackRequest implements HiCTAPIRequest {
       readonly filename: string;
       readonly name?: string;
       readonly color?: string;
+      readonly checkCompatibility?: boolean;
     }
   ) {}
 }
@@ -878,6 +880,7 @@ class OpenCoolerWeightsTrackRequest implements HiCTAPIRequest {
       readonly name?: string;
       readonly color?: string;
       readonly source?: "PRIMARY" | "SECONDARY";
+      readonly mode?: "FILE" | "SQRT_COVERAGE";
     } = {}
   ) {}
 }
@@ -921,6 +924,7 @@ class RemoveTrackRequest implements HiCTAPIRequest {
   public constructor(
     public readonly options: {
       readonly trackId: string;
+      readonly action?: "remove_with_undo" | "undo_remove";
     }
   ) {}
 }

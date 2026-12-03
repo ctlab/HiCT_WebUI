@@ -990,6 +990,7 @@ class ListDirectoryRequestDTO extends HiCTAPIRequestDTO<ListDirectoryRequest> {
   toDTO(): Record<string, unknown> {
     return {
       directory: this.entity.options.directory,
+      trackPicker: this.entity.options.trackPicker,
     };
   }
 }
@@ -1037,6 +1038,7 @@ class CleanupProcessedStorageRequestDTO extends HiCTAPIRequestDTO<CleanupProcess
 class OpenTrackRequestDTO extends HiCTAPIRequestDTO<OpenTrackRequest> {
   toDTO(): Record<string, unknown> {
     return {
+      checkCompatibility: this.entity.options.checkCompatibility,
       filename: this.entity.options.filename,
       name: this.entity.options.name,
       color: this.entity.options.color,
@@ -1047,6 +1049,7 @@ class OpenTrackRequestDTO extends HiCTAPIRequestDTO<OpenTrackRequest> {
 class OpenCoolerWeightsTrackRequestDTO extends HiCTAPIRequestDTO<OpenCoolerWeightsTrackRequest> {
   toDTO(): Record<string, unknown> {
     return {
+      mode: this.entity.options.mode,
       name: this.entity.options.name,
       color: this.entity.options.color,
       source: this.entity.options.source,
@@ -1088,6 +1091,7 @@ class UpdateTrackRequestDTO extends HiCTAPIRequestDTO<UpdateTrackRequest> {
 class RemoveTrackRequestDTO extends HiCTAPIRequestDTO<RemoveTrackRequest> {
   toDTO(): Record<string, unknown> {
     return {
+      action: this.entity.options.action,
       trackId: this.entity.options.trackId,
     };
   }

@@ -235,6 +235,7 @@ const labels: Record<string, string> = {
   dotplot: "Sequence dotplot",
   alignment_detail: "Base alignment",
   repeat_period: "Repeat measurement",
+  track_open: "Add track",
   track_precompute: "Track precompute",
   coverage: "Coverage",
   fasta_only: "FASTA assembly",
