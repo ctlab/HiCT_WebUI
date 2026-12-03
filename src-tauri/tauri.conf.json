@@ -16,7 +16,7 @@
   "bundle": {
     "active": false,
     "category": "Science",
-    "icon": ["../public/favicon.ico"],
+    "icon": ["../assets/icon.ico", "../assets/icon.png", "../assets/icon.icns"],
     "targets": "all",
     "macOS": {
       "minimumSystemVersion": "12.0"

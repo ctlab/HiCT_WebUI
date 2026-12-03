@@ -60,7 +60,7 @@
         <template #histogram>
           <ViewportSignalHistogram
             :manager="manager" :layer-id="layer.id" source="PRIMARY" :derived="false"
-            :file-weights="appliedWeights === 'file' && !custom"
+            :file-weights="layer.kind === 'HIC' && appliedWeights === 'file' && !custom"
             :mask-missing-weights="options?.coolerWeightsNaNPolicy === 'REPLACE_NANS_WITH_ZERO'"
             :oe="signalMode === 'OBSERVED_OVER_EXPECTED'" :context="layer.id"
             :min="viewMin" :max="viewMax" :view-from="view.from" :view-to="view.to"

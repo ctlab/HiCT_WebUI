@@ -40,6 +40,7 @@ import {
   open,
 } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
 import { CoordinateExports } from "./CoordinateExports";
 import { BundledUiServer } from "./BundledUi";
 import { isIP } from "node:net";
@@ -197,12 +198,14 @@ function loadApplication(
 }
 
 function createWindow(baseUrl: URL, bundled: BundledUiServer): BrowserWindow {
+  const bundledIcon = join(process.resourcesPath, "hict-app.png");
   const mainWindow = new BrowserWindow({
     width: 1480,
     height: 980,
     minWidth: 900,
     minHeight: 640,
     title: APP_NAME,
+    icon: existsSync(bundledIcon) ? bundledIcon : join(app.getAppPath(), "assets", "icon.png"),
     autoHideMenuBar: true,
     backgroundColor: "#ffffff",
     webPreferences: {
@@ -480,7 +483,7 @@ if (process.platform === "linux") {
 }
 app.setName(APP_NAME);
 if (process.platform === "win32") {
-  app.setAppUserModelId("ru.itmo.ctlab.hict");
+  app.setAppUserModelId("ru.itmo.ctlab.HiCT");
 }
 
 let mainWindow: BrowserWindow | undefined;

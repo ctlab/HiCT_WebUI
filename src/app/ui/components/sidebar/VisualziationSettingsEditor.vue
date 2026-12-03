@@ -636,6 +636,7 @@ const histogramContext = computed(() =>
 );
 const usingFileWeights = computed(() => applyCoolerWeights.value &&
   coolerWeightsNaNPolicy.value !== "DISABLE_WEIGHTS" &&
+  props.mapManager?.networkManager.requestManager.sourceCapabilities[selectedLegacySource.value]?.contactNormalization.state !== "UNAVAILABLE" &&
   props.mapManager?.networkManager.requestManager.getNormalizationWeightsMode(selectedLegacySource.value) !== "SQRT_COVERAGE");
 
 async function showRawContacts(): Promise<void> {

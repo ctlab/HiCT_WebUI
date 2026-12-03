@@ -166,6 +166,8 @@ async function copyElectronRuntime(source, target) {
 }
 
 async function copyElectronApp(target) {
+  mkdirSync(join(target, "assets"), { recursive: true });
+  await cp(resolve(repoDir, "assets", "icon.png"), join(target, "assets", "icon.png"));
   mkdirSync(join(target, "main"), { recursive: true });
   mkdirSync(join(target, "preload"), { recursive: true });
   await cp(resolve(repoDir, "dist", "electron", "main"), join(target, "main"), {

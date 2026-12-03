@@ -446,6 +446,13 @@ fn is_allowed_hict_host(host: &str) -> bool {
 }
 
 fn main() {
+    #[cfg(target_os = "windows")]
+    {
+        use windows::{core::w, Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID};
+        if let Err(error) = unsafe { SetCurrentProcessExplicitAppUserModelID(w!("ru.itmo.ctlab.HiCT")) } {
+            eprintln!("Could not set the HiCT taskbar identity: {error}");
+        }
+    }
     let webui_url = match allowed_local_url(&requested_url()) {
         Ok(url) => url,
         Err(error) => {
