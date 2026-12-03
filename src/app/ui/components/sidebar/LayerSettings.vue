@@ -60,6 +60,8 @@
         <template #histogram>
           <ViewportSignalHistogram
             :manager="manager" :layer-id="layer.id" source="PRIMARY" :derived="false"
+            :file-weights="appliedWeights === 'file' && !custom"
+            :mask-missing-weights="options?.coolerWeightsNaNPolicy === 'REPLACE_NANS_WITH_ZERO'"
             :oe="signalMode === 'OBSERVED_OVER_EXPECTED'" :context="layer.id"
             :min="viewMin" :max="viewMax" :view-from="view.from" :view-to="view.to"
             :view-minimum="axis.minimum" :view-mode="manualView ? 'manual' : 'auto'"
@@ -71,6 +73,7 @@
             @adjustment-cancel="cancelAdjustment"
             @view="setView" @fit-view="fitView" @whole-data="manualView = undefined"
             @zoom-view="zoomView" @pan-view="panView"
+            @show-raw-contacts="showRawContacts"
           >
             <div class="slider-spacing">
               <span>Slider scale</span>
@@ -618,6 +621,11 @@ async function changeWeights() {
     deferredWeights.value = !ready;
   }
   if (!deferredWeights.value) apply("weights");
+}
+function showRawContacts() {
+  weights.value = "none";
+  deferredWeights.value = false;
+  apply("weights");
 }
 function changeSignal() {
   apply("signal");

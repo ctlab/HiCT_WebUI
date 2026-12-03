@@ -18,6 +18,11 @@ const requestDtoSource = readFileSync(
 
 const requiredMappings = [
   {
+    className: "ViewportWeightCoverageRequest",
+    dtoName: "NormalizationRequestDTO",
+    requestPath: "/matrix/weight-coverage",
+  },
+  {
     className: "GetRenderPipelineRequest",
     dtoName: "GetRenderPipelineRequestDTO",
     requestPath: "/render_pipeline/get",

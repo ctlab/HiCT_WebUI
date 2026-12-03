@@ -300,6 +300,19 @@ class CoverageNormalizationStatusRequest implements HiCTAPIRequest {
   ) {}
 }
 
+class ViewportWeightCoverageRequest implements HiCTAPIRequest {
+  requestPath = "/matrix/weight-coverage";
+  public constructor(public readonly options: {
+    source: string;
+    bpResolution: number;
+    rowStartBp: number;
+    rowEndBp: number;
+    columnStartBp: number;
+    columnEndBp: number;
+    maskMissing: boolean;
+  }) {}
+}
+
 class CancelCoverageNormalizationRequest implements HiCTAPIRequest {
   requestPath = "/normalization/coverage/cancel";
   public constructor(
@@ -1046,6 +1059,7 @@ export {
   CancelFastaOnlyRequest,
   PrepareCoverageNormalizationRequest,
   CoverageNormalizationStatusRequest,
+  ViewportWeightCoverageRequest,
   CancelCoverageNormalizationRequest,
   SelectNormalizationWeightsRequest,
   ListCoolerFilesRequest,

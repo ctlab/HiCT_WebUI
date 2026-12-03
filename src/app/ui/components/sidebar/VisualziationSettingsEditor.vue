@@ -125,6 +125,8 @@
           <ViewportSignalHistogram
             :manager="mapManager"
             :source="selectedLegacySource"
+            :file-weights="usingFileWeights"
+            :mask-missing-weights="coolerWeightsNaNPolicy === 'REPLACE_NANS_WITH_ZERO'"
             :expression="activeRangeExpression"
             :derived="
               selectedLegacySource === 'PRIMARY' &&
@@ -159,6 +161,7 @@
             @whole-data="storeHistogramView(undefined)"
             @zoom-view="zoomHistogramView"
             @pan-view="panHistogramView"
+            @show-raw-contacts="showRawContacts"
           >
             <div class="slider-spacing">
               <span id="slider-scale-label" class="scale-caption">
@@ -631,6 +634,19 @@ const histogramContext = computed(() =>
     coolerWeightsNaNPolicy.value,
   ])
 );
+const usingFileWeights = computed(() => applyCoolerWeights.value &&
+  coolerWeightsNaNPolicy.value !== "DISABLE_WEIGHTS" &&
+  props.mapManager?.networkManager.requestManager.getNormalizationWeightsMode(selectedLegacySource.value) !== "SQRT_COVERAGE");
+
+async function showRawContacts(): Promise<void> {
+  const manager = props.mapManager?.visualizationManager;
+  if (!manager) return;
+  try {
+    await manager.applyCoolerWeightsPolicy("DISABLE_WEIGHTS", false);
+  } catch (error) {
+    reportFailure("Show raw contacts", error);
+  }
+}
 function fitViewportLevels(lower: number, upper: number): void {
   interaction.start("text");
   lowerBound.value = lower;
@@ -1119,6 +1135,7 @@ function rememberPresetBaseline(event: Event): void {
 onMounted(() => {
   window.addEventListener("hict:visualization-preset-applied", rememberPresetBaseline);
   window.addEventListener("hict:render-pipeline-changed", onPipelineChanged);
+  window.addEventListener("hict:normalization-changed", onNormalizationChanged);
   if (props.mapManager && !props.mapManager.isDisposed) {
     registerSignalRangeCallback(props.mapManager);
   }
@@ -1130,6 +1147,7 @@ onBeforeUnmount(() => {
   cancelAdjustment();
   window.removeEventListener("hict:visualization-preset-applied", rememberPresetBaseline);
   window.removeEventListener("hict:render-pipeline-changed", onPipelineChanged);
+  window.removeEventListener("hict:normalization-changed", onNormalizationChanged);
   rangeMap?.getMap().un("moveend", onViewportRangeChanged);
   rangeMap?.getMap().un("rendercomplete", onViewportRangeChanged);
   ++rangeGeneration;
@@ -1145,6 +1163,12 @@ function activeSourceForOptions(): "PRIMARY" | "SECONDARY" | undefined {
 
 function onPipelineChanged(): void {
   hydrateOptionsForActiveSource();
+}
+
+function onNormalizationChanged(event: Event): void {
+  const { manager, source } = (event as CustomEvent).detail;
+  if (manager === props.mapManager && source === selectedLegacySource.value)
+    hydrateOptionsForActiveSource();
 }
 
 function hydrateOptionsForActiveSource(): void {

@@ -2064,6 +2064,11 @@ class VisualizationManager {
         ]);
         throw error;
       }
+    }).then(() => {
+      if (!this.mapManager.isDisposed)
+        window.dispatchEvent(new CustomEvent("hict:normalization-changed", {
+          detail: { manager: this.mapManager, source: context.source },
+        }));
     });
   }
 

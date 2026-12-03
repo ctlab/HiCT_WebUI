@@ -133,6 +133,12 @@
         Retry
       </button>
     </div>
+    <p v-if="weightNotice" class="histogram-weight-notice small mb-0" role="status">
+      {{ weightNotice }}
+      <button type="button" class="range-text-button" @click="emit('show-raw-contacts')">
+        Show raw contacts
+      </button>
+    </p>
   </div>
 </template>
 <script setup lang="ts">
@@ -162,6 +168,7 @@ import {
   viewportLevels,
 } from "@/app/core/visualization/viewportHistogram";
 import { histogramQuantile, type FiniteRange } from "@/app/core/visualization/tileSignalRange";
+import { ViewportWeightCoverageRequest } from "@/app/core/net/api/request";
 type Endpoint = "lower" | "upper";
 const props = defineProps<{
   transfer?: string;
@@ -170,6 +177,8 @@ const props = defineProps<{
   diagonalMask?: Readonly<DiagonalMask>;
   manager?: ContactMapManager;
   layerId?: string;
+  fileWeights?: boolean;
+  maskMissingWeights?: boolean;
   source: "PRIMARY" | "SECONDARY";
   expression?: Record<string, unknown>;
   derived: boolean;
@@ -195,6 +204,7 @@ const emit = defineEmits<{
   (event: "fit-view" | "whole-data"): void;
   (event: "zoom-view", anchor: number, steps: number): void;
   (event: "pan-view", fraction: number): void;
+  (event: "show-raw-contacts"): void;
 }>();
 const editor = ref<HTMLElement>();
 const axisStrip = ref<HTMLElement>();
@@ -348,12 +358,65 @@ let controller: AbortController | undefined,
 let observed: ContactMapManager | undefined;
 let publishedRasterKey = "";
 function rasterKey(): string {
+  if (props.layerId) return props.manager?.viewAndLayersManager.getLayerRasterKey(props.layerId) ?? "";
   const source = props.manager?.viewAndLayersManager
     .getActiveHiCDataLayer()
     ?.getSource();
   return source instanceof TileSource ? source.getKey() : "";
 }
+const mostlyMasked = ref(false);
+const weightNotice = computed(() => {
+  if (!props.fileWeights) return;
+  if (mostlyMasked.value) return "Most visible bins are hidden by file weights.";
+  const range = shownRange.value;
+  if (range?.min === 0 && range.max === 0) return "File weights leave no signal in the visible area.";
+});
+let coverageKey = "";
+let coverageAbort: AbortController | undefined;
+function resetWeightCoverage() {
+  coverageAbort?.abort();
+  coverageKey = "";
+  mostlyMasked.value = false;
+}
+async function refreshWeightCoverage() {
+  const manager = props.manager;
+  if (disposed || !manager || manager.isDisposed || !props.fileWeights) return;
+  const layers = manager.viewAndLayersManager;
+  const map = manager.getMap();
+  const size = map.getSize();
+  if (!size) return;
+  const area = layers.regionFromExtent(manager.getView().calculateExtent(size));
+  const bpResolution = props.layerId ? layers.getDisplayedLayerResolution(props.layerId)
+    : layers.getNativeResolutionDescriptor(props.source).bpResolution;
+  if (!area || !bpResolution) {
+    resetWeightCoverage();
+    return;
+  }
+  const options = {
+    source: props.layerId ?? props.source, bpResolution,
+    rowStartBp: area.rowStart, rowEndBp: area.rowEnd,
+    columnStartBp: area.columnStart, columnEndBp: area.columnEnd,
+    maskMissing: props.maskMissingWeights ?? false,
+  };
+  const key = JSON.stringify([options, rasterKey()]);
+  if (coverageKey === key) return;
+  resetWeightCoverage();
+  coverageKey = key;
+  const abort = new AbortController();
+  coverageAbort = abort;
+  try {
+    const result = await manager.networkManager.requestManager.viewportWeightCoverage(
+      new ViewportWeightCoverageRequest(options), abort.signal
+    );
+    if (abort.signal.aborted) return;
+    if (result) mostlyMasked.value = 2 * result.maskedBins > result.bins;
+    else coverageKey = "";
+  } catch {
+    // A viewport can change while its coverage request is in flight.
+  }
+}
 function invalidate() {
+  resetWeightCoverage();
   if (props.layerId) return;
   ++generation;
   controller?.abort();
@@ -361,6 +424,7 @@ function invalidate() {
   loading.value = true;
 }
 function onRasterRendered() {
+  void refreshWeightCoverage();
   if (props.layerId || publishedRasterKey !== rasterKey()) void refresh();
 }
 const binned = computed(() => {
@@ -457,6 +521,7 @@ function fit() {
   emit("levels", levels.lower, levels.upper);
 }
 async function refresh() {
+  void refreshWeightCoverage();
   const requestGeneration = ++generation;
   publishedRasterKey = rasterKey();
   controller?.abort();
@@ -505,6 +570,7 @@ function observe() {
   observed?.getMap().un("movestart", invalidate);
   observed?.getMap().un("rendercomplete", onRasterRendered);
   observed = props.manager;
+  resetWeightCoverage();
   observed?.getMap().on("moveend", refresh);
   observed?.getMap().on("movestart", invalidate);
   observed?.getMap().on("rendercomplete", onRasterRendered);
@@ -515,8 +581,13 @@ watch(
   () => props.context,
   () => void refresh()
 );
+watch(() => [props.fileWeights, props.maskMissingWeights], () => {
+  resetWeightCoverage();
+  void refreshWeightCoverage();
+});
 onMounted(observe);
 onBeforeUnmount(() => {
+  resetWeightCoverage();
   Object.values(invalidTimers).forEach((timer) => window.clearTimeout(timer));
   disposed = true;
   ++generation;

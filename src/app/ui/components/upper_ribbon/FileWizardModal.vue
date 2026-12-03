@@ -754,12 +754,11 @@
                             class="form-check-label"
                             for="balance-input-coolers"
                           >
-                            Balance input Coolers with hictk
+                            Balance Coolers without weights with hictk
                           </label>
                           <div class="form-text">
-                            Enabled by default for .cool/.mcool inputs. HiCT
-                            will run hictk ICE balancing before importing so
-                            Cooler weights are available immediately.
+                            HiCT keeps existing Cooler weights and fills missing
+                            levels with hictk ICE balancing.
                           </div>
                         </div>
                         <div

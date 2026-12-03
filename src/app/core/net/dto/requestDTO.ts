@@ -42,6 +42,7 @@ import {
   CancelFastaOnlyRequest,
   PrepareCoverageNormalizationRequest,
   CoverageNormalizationStatusRequest,
+  ViewportWeightCoverageRequest,
   CancelCoverageNormalizationRequest,
   SelectNormalizationWeightsRequest,
   AttachSessionRequest,
@@ -391,6 +392,7 @@ abstract class HiCTAPIRequestDTO<
         return new EmptyBodyRequestDTO(entity);
       case entity instanceof PrepareCoverageNormalizationRequest:
       case entity instanceof CoverageNormalizationStatusRequest:
+      case entity instanceof ViewportWeightCoverageRequest:
       case entity instanceof CancelCoverageNormalizationRequest:
       case entity instanceof SelectNormalizationWeightsRequest:
         return new NormalizationRequestDTO(entity as NormalizationRequest);
@@ -435,6 +437,8 @@ abstract class HiCTAPIRequestDTO<
 
   private static toDTOByRequestPath(entity: HiCTAPIRequest) {
     switch (entity.requestPath) {
+      case "/matrix/weight-coverage":
+        return new NormalizationRequestDTO(entity as ViewportWeightCoverageRequest);
       case "/render_pipeline/get":
       case "/render_pipeline/get?layers=true":
         return new GetRenderPipelineRequestDTO(entity);
@@ -1244,6 +1248,7 @@ class StartFastaOnlyRequestDTO extends HiCTAPIRequestDTO<StartFastaOnlyRequest> 
 type NormalizationRequest =
   | PrepareCoverageNormalizationRequest
   | CoverageNormalizationStatusRequest
+  | ViewportWeightCoverageRequest
   | CancelCoverageNormalizationRequest
   | SelectNormalizationWeightsRequest;
 

@@ -137,6 +137,7 @@ import {
   CancelFastaOnlyRequest,
   PrepareCoverageNormalizationRequest,
   CoverageNormalizationStatusRequest,
+  ViewportWeightCoverageRequest,
   CancelCoverageNormalizationRequest,
   SelectNormalizationWeightsRequest,
   ProbeTrackCompatibilityRequest,
@@ -1591,6 +1592,14 @@ class RequestManager {
     return this.sendRequest(new CancelFastaOnlyRequest()).then(
       (response) => response.data as FastaOnlyStatus
     );
+  }
+
+  public async viewportWeightCoverage(
+    request: ViewportWeightCoverageRequest,
+    signal: AbortSignal
+  ): Promise<{ bins: number; maskedBins: number } | undefined> {
+    const response = await this.sendRequest(request, { signal });
+    return response.status === 204 ? undefined : response.data;
   }
 
   private async requestNormalizationStatus(

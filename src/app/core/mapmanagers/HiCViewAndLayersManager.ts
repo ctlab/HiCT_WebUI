@@ -2509,6 +2509,10 @@ class HiCViewAndLayersManager {
     return range?.processed.count ? range.processed : range?.raw.count ? range.raw : undefined;
   }
 
+  public getLayerRasterKey(id: string): string {
+    return this.layerStack?.layerFor(id)?.getSource()?.getKey() ?? "";
+  }
+
   public getLayerVisibleSignalRange(id: string): { min: number; max: number } | undefined {
     const map = this.mapManager.getMap();
     const size = map.getSize();
