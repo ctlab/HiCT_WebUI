@@ -46,15 +46,15 @@ const { RulerControl } = load(`${core}/controls/RulerControl.ts`, {
 });
 const { ContigDirection, ContigHideType } = common;
 const resolution = 1000;
-const makeContig = (id, length, { hidden = false, reversed = false } = {}) => ({
+const makeContig = (id, length, { hidden = false, reversed = false, binSize = resolution } = {}) => ({
   contigId: id,
   contigName: `contig ${id}`,
   contigLengthBp: length,
   direction: reversed ? ContigDirection.REVERSED : ContigDirection.FORWARD,
-  contigLengthBins: new Map([[resolution, Math.ceil(length / resolution)]]),
+  contigLengthBins: new Map([[binSize, Math.ceil(length / binSize)]]),
   presenceAtResolution: new Map([
     [
-      resolution,
+      binSize,
       hidden ? ContigHideType.FORCED_HIDDEN : ContigHideType.FORCED_SHOWN,
     ],
   ]),
@@ -166,6 +166,62 @@ assert.deepEqual(
 console.log(
   "Ruler ticks preserve assembly coordinates across hidden spans, reversals, split components, scopes and one-bin contigs."
 );
+
+// At 50 kb an assembly coordinate can jump by a full major step at a
+// collapsed span. Capture the actual text calls on both ruler axes.
+const coarseBp = 50_000;
+const coarseHolder = new Holder([
+  makeContig(0, 200_020_000, { binSize: coarseBp }),
+  ...Array.from({ length: 520 }, (_, index) =>
+    makeContig(index + 1, 48_000, { hidden: true, binSize: coarseBp })
+  ),
+  makeContig(521, 26_000_000, { binSize: coarseBp }),
+]);
+const coarseSize = coarseHolder.prefix_sum_px.get(coarseBp).at(-1);
+const coarseRuler = Object.create(RulerControl.prototype);
+coarseRuler.contigDimensionHolder = coarseHolder;
+coarseRuler.rulerCoordinateMode = { value: "global" };
+coarseRuler.mapBackgroundColor = { value: { L: 100 } };
+coarseRuler.mapManager = { scaffoldHolder: { getScaffoldLocusByBp: () => undefined } };
+const coarseLayout = coarseRuler.getRulerLayout({
+  axisStart: 0,
+  axisEnd: 680,
+  mapStartScreen: -3700,
+  fraction: 1,
+  pixelMapSize: coarseSize,
+  resolutionDescriptor: { bpResolution: coarseBp },
+});
+assert.equal(coarseLayout.unit, "Mb");
+assert.equal(coarseLayout.breaks.length, 1);
+assert.equal(coarseLayout.breaks[0].count, 520);
+for (const direction of ["horizontal", "vertical"]) {
+  coarseRuler.direction = direction;
+  coarseRuler.canvas = direction === "horizontal"
+    ? { width: 680, height: 64 } : { width: 112, height: 680 };
+  const labels = [];
+  const context = {
+    save() {},
+    restore() {},
+    beginPath() {},
+    moveTo() {},
+    lineTo() {},
+    stroke() {},
+    measureText: (label) => ({ width: label.length * 6 }),
+    fillText(label, x, y) {
+      const length = label.length * 6;
+      labels.push(direction === "vertical" ? [y - 6, y + 6] :
+        this.textAlign === "center" ? [x - length / 2, x + length / 2] : [x - length, x]);
+    },
+  };
+  coarseRuler.drawRulerTicks(context, coarseLayout.ticks, coarseLayout.unit, 0, 680);
+  assert.ok(labels.length > 3, direction);
+  labels.sort(([a], [b]) => a - b);
+  labels.slice(1).forEach(([start], index) => {
+    assert.ok(start > labels[index][1], `${direction}: overlapping labels around collapsed contigs`);
+  });
+}
+
+console.log("Both ruler axes keep major labels separate at a collapsed span on the 50 kb grid.");
 
 // Enumerate source-bin/base intersections independently of the mapping formula.
 for (const reversed of [false, true]) {
