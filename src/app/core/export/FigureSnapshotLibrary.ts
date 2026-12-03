@@ -33,11 +33,11 @@ export class FigureSnapshotLibrary {
     this.items.value = next;
     this.change.value++;
   }
-  public restore(prepared: readonly FigureSnapshot[]): void {
+  public restore(prepared: readonly FigureSnapshot[], dirty = false): void {
     validateFigureSnapshotDocuments(prepared.map((item) => item.document));
     this.items.value = [...prepared];
     this.change.value++;
-    this.saved.value = this.change.value;
+    this.saved.value = this.change.value - (dirty ? 1 : 0);
   }
   public markSaved(revision: number): void {
     this.saved.value = revision;

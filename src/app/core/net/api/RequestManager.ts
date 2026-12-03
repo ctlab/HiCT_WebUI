@@ -1274,6 +1274,15 @@ class RequestManager {
     return { available, filename: available && typeof filename === "string" ? filename : undefined };
   }
 
+  public async getContinuationStatus(): Promise<{
+    session?: string; pendingEditCount?: number; savedCurrentId?: number; savedPosition?: number;
+    unsavedFigures?: boolean; clientState?: { figureSnapshots?: unknown };
+  }> {
+    const host = this.networkManager.host.replace(/\/+$/, "");
+    const response = await axios.get(`${host}/launcher/session`, { params: { saveDetails: 1 } });
+    return response.data;
+  }
+
   public async attachSession(address?: string): Promise<AttachedSession> {
     return this.sendRequest(new AttachSessionRequest(), undefined, address)
       .then((response) => response.data as Record<string, unknown>)

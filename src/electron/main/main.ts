@@ -171,6 +171,7 @@ function loadApplication(
         status = 0;
         const recoveryUrl = new URL(await bundled.url());
         recoveryUrl.searchParams.set("api", baseUrl.origin);
+        if (baseUrl.searchParams.get("attach") === "0") recoveryUrl.searchParams.set("attach", "0");
         await window.loadURL(recoveryUrl.href);
         if (status >= 400)
           throw new Error("The bundled HiCT interface could not be loaded.");

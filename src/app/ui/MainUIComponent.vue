@@ -304,7 +304,16 @@
       {{ sessionBusy }}
     </div>
     <section
-      v-if="!mapManager && !openProgressVisible && !wizardOpen"
+      v-if="!mapManager && !openProgressVisible && !wizardOpen && checkingStartupSession"
+      class="empty-workspace-prompt"
+      aria-busy="true"
+      role="status"
+    >
+      <span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>
+      <span v-if="continuingSession">Continuing {{ sessionBasename(continuingSession) }}…</span>
+    </section>
+    <section
+      v-else-if="!mapManager && !openProgressVisible && !wizardOpen"
       class="empty-workspace-prompt"
       aria-labelledby="empty-workspace-title"
     >
@@ -315,9 +324,10 @@
       </p>
       <div v-if="availableSessionFilename" class="empty-workspace-actions">
         <button type="button" class="btn btn-primary" :title="availableSessionFilename" @click="onAttached()">
-          Continue with {{ availableSessionFilename.split(/[\\/]/).pop() }}
+          Continue with {{ sessionBasename(availableSessionFilename) }}
         </button>
       </div>
+      <p v-if="automaticAttachError" class="text-danger" role="alert">{{ automaticAttachError }}</p>
       <div class="empty-workspace-actions">
         <button
           type="button"
@@ -516,27 +526,15 @@ watch(mapManager, () => {
 });
 const desktopRecovery = ref(false);
 const desktopReconnectBusy = ref(false);
-let desktopReconnectConsent = "";
 async function reconnectDesktop(): Promise<void> {
   if (desktopReconnectBusy.value) return;
   desktopReconnectBusy.value = true;
   try {
-    if (!(await confirmDiscardUnsavedEdits("reconnect to the HiCT web page"))) {
-      desktopReconnectBusy.value = false;
-      return;
-    }
-    const applied = networkManager.requestManager.history.applied;
-    desktopReconnectConsent = applied
-      ? `${applied.session}:${applied.currentId}:${
-          mapManager.value?.figureSnapshots.revision ?? 0
-        }`
-      : "";
     await (window as any).hictDesktop.reconnect();
   } catch (error) {
     reportFailure("Reconnect to HiCT", error);
   } finally {
     desktopReconnectBusy.value = false;
-    desktopReconnectConsent = "";
   }
 }
 const networkManager: NetworkManager = new NetworkManager(
@@ -544,14 +542,36 @@ const networkManager: NetworkManager = new NetworkManager(
   undefined
 );
 const availableSessionFilename = ref("");
-watch(mapManager, (manager, _previous, onCleanup) => {
+const autoAttachEnabled = new URLSearchParams(window.location.search).get("attach") !== "0";
+const checkingStartupSession = ref(autoAttachEnabled);
+const continuingSession = ref("");
+const automaticAttachError = ref("");
+let checkedStartupSession = false;
+const sessionBasename = (path: string) => path.split(/[\\/]/).pop() || path;
+
+watch(mapManager, async (manager, _previous, onCleanup) => {
   availableSessionFilename.value = "";
   if (manager) return;
+  const autoAttach = !checkedStartupSession && autoAttachEnabled;
+  checkedStartupSession = true;
   let current = true;
   onCleanup(() => { current = false; });
-  void networkManager.requestManager.getSessionAvailability().then((status) => {
-    if (current) availableSessionFilename.value = status.filename ?? "";
-  }).catch(() => {});
+  try {
+    const status = await networkManager.requestManager.getSessionAvailability();
+    if (!current) return;
+    availableSessionFilename.value = status.filename ?? "";
+    if (autoAttach && status.filename && !openProgressVisible.value && !sessionOpenInFlight && !wizardOpen.value) {
+      continuingSession.value = status.filename;
+      if (!(await onAttached(networkManager.host, true))) availableSessionFilename.value = status.filename;
+    }
+  } catch {
+    // A server without an available map will show the normal open screen.
+  } finally {
+    if (autoAttach) {
+      checkingStartupSession.value = false;
+      continuingSession.value = "";
+    }
+  }
 }, { immediate: true });
 // Opt-in automation access. Opening, editing and rendering use native handlers.
 if ((window as any).__HICT_BENCHMARK_ENABLED__) {
@@ -1028,27 +1048,57 @@ async function adoptSession(
 
 let joinSessionInFlight = false;
 
-async function onAttached(address = networkManager.host) {
-  if (joinSessionInFlight) return;
+async function onAttached(address = networkManager.host, automatic = false): Promise<boolean> {
+  if (joinSessionInFlight) return false;
   joinSessionInFlight = true;
+  automaticAttachError.value = "";
   const changedServer = address !== networkManager.host;
   try {
     await persistWorkspace();
     workspaceRestoring = true;
-    if (!(await networkManager.requestManager.canJoinSession(address))) {
+    if (!automatic && !(await networkManager.requestManager.canJoinSession(address))) {
       toast.message("Open a map first");
-      return;
+      return false;
     }
     const attached = await networkManager.requestManager.attachSession(address);
+    if (automatic && (mapManager.value || openProgressVisible.value || sessionOpenInFlight)) return false;
     if (!attached.filename) {
-      toast.error("No active session to attach");
-      return;
+      throw new Error("No active session to attach");
     }
+    const loadLiveClientState = !mapManager.value || changedServer;
     networkManager.onHostChanged(address);
-    await adoptSession(attached, { fresh: changedServer });
-    toast.success("Attached to session " + attached.filename);
+    const manager = await adoptSession(attached, { fresh: changedServer });
+    const status = loadLiveClientState
+      ? await networkManager.requestManager.getContinuationStatus().catch(() => undefined)
+      : undefined;
+    if (status) {
+      const summary = networkManager.requestManager.history.summary;
+      if (summary && status.session === summary.session && status.savedCurrentId !== undefined) {
+        networkManager.requestManager.markAssemblySaved({ session: summary.session,
+          currentId: status.savedCurrentId, position: status.savedPosition });
+        if (status.clientState?.figureSnapshots) {
+          const snapshots = await restoreFigureSnapshots(status.clientState.figureSnapshots).catch(() => undefined);
+          if (snapshots) manager.figureSnapshots.restore(snapshots, status.unsavedFigures);
+        }
+      }
+    }
+    if (automatic) {
+      const count = status?.pendingEditCount ?? networkManager.requestManager.getUnsavedAssemblyEditCount();
+      const toastId = "continued-running-session";
+      toast.success("Continued your session", {
+        id: toastId,
+        duration: 6000,
+        description: `${sessionBasename(attached.filename)} · ${count} ${count === 1 ? 'edit' : 'edits'}`,
+        action: { label: "Dismiss", onClick: () => toast.dismiss(toastId) },
+      });
+    } else toast.success("Attached to session " + attached.filename);
+    return true;
   } catch (error) {
-    reportFailure("Join running session", error);
+    if (automatic) {
+      automaticAttachError.value = failureDetails("Join running session", error).message;
+      if (mapManager.value) resetState();
+    } else reportFailure("Join running session", error);
+    return false;
   } finally {
     joinSessionInFlight = false;
     workspaceRestoring = false;
@@ -1669,16 +1719,8 @@ async function onUnsavedPromptSave(): Promise<void> {
 function warnBeforeUnload(event: BeforeUnloadEvent): void {
   if (!hasUnsavedSessionChanges()) return;
   // Tauri owns its close confirmation in the native window event.
-  if (desktopCloseApproved || desktopWindow.__TAURI__ || (desktopWindow.hictDesktop && !uiSettingsStore.confirmDesktopClose)) return;
-  const applied = networkManager.requestManager.history.applied;
-  if (
-    applied &&
-    desktopReconnectConsent ===
-      `${applied.session}:${applied.currentId}:${
-        mapManager.value?.figureSnapshots.revision ?? 0
-      }`
-  )
-    return;
+  if (desktopCloseApproved || desktopReconnectBusy.value || desktopWindow.__TAURI__
+    || (desktopWindow.hictDesktop && !uiSettingsStore.confirmDesktopClose)) return;
   event.preventDefault();
   event.returnValue = "";
 }
