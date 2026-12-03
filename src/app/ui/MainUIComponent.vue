@@ -53,7 +53,7 @@
     <Toaster position="bottom-center" close-button close-button-position="top-right" />
   </div>
   <!-- <button @click="() => toast.message('My first toast')">Render a toast</button> -->
-  <div class="main-ui-component">
+  <div class="main-ui-component" :class="{ 'recovery-workspace': recoveryScreen }">
     <div v-if="openProgressVisible">
       <div class="modal-backdrop fade show open-progress-backdrop"></div>
       <div
@@ -111,6 +111,7 @@
         networkManager.requestManager.hasUnsavedAssemblyEdits()
       "
       :close-window="unsavedPrompt.closeWindow"
+      :autosave-seconds="autosaveStatus?.enabled ? autosaveStatus.intervalSeconds : undefined"
       v-model:skip-next="unsavedPrompt.skipNext"
       :error="unsavedPrompt.error"
       @save="onUnsavedPromptSave"
@@ -236,6 +237,9 @@
       :networkManager="networkManager"
       :mapManager="mapManager"
       :mapOpening="mapOpening"
+      :autosave-status-line="autosaveStatusLine"
+      :show-ribbon="!recoveryScreen"
+      @autosaves="openAutosaves"
       @jobResult="openJobResult"
       @selected="onFileSelected"
       @closed="onClosed"
@@ -303,6 +307,8 @@
       <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>
       {{ sessionBusy }}
     </div>
+    <AutosavedSessionsDialog v-if="autosavesOpen" :entries="autosaves" :loading="autosavesLoading"
+      :error="autosavesError" @close="autosavesOpen = false" @restore="restoreAutosave" @delete-all="deleteAutosaves()" />
     <section
       v-if="!mapManager && !openProgressVisible && !wizardOpen && checkingStartupSession"
       class="empty-workspace-prompt"
@@ -315,24 +321,50 @@
     <section
       v-else-if="!mapManager && !openProgressVisible && !wizardOpen"
       class="empty-workspace-prompt"
+      :class="{ 'empty-workspace-prompt--recovery': recoveryScreen }"
       aria-labelledby="empty-workspace-title"
     >
-      <h2 id="empty-workspace-title">No contact map open</h2>
-      <p>
-        Open a <code>.hict.hdf5</code>, <code>.mcool</code> or
-        <code>.hic</code> map, try an example, or continue a saved session.
-      </p>
+      <div v-if="recoverableAutosave" class="recovery-card text-start">
+        <h2 id="empty-workspace-title">
+          <i class="bi bi-life-preserver me-2" aria-hidden="true"></i>Restore your unsaved work?
+        </h2>
+        <p>HiCT stopped before your last changes were saved. An automatic copy was kept.</p>
+        <p class="recovery-meta small">
+          <i class="bi bi-file-earmark-text me-1" aria-hidden="true"></i>
+          <strong>{{ sessionBasename(recoverableAutosave.map) }}</strong> · autosaved {{ formatAutosaveDate(recoverableAutosave.savedAt) }}
+          · {{ recoverableAutosave.edits }} {{ recoverableAutosave.edits === 1 ? 'edit' : 'edits' }}
+          <template v-if="recoverableAutosave.lastSavedAt"> since your last save ({{ formatAutosaveTime(recoverableAutosave.lastSavedAt) }})</template>
+          · <template v-if="recoverableAutosave.fasta">FASTA, </template>
+          {{ recoverableAutosave.tracks }} {{ recoverableAutosave.tracks === 1 ? 'track' : 'tracks' }}
+          and {{ recoverableAutosave.layers }} {{ recoverableAutosave.layers === 1 ? 'layer' : 'layers' }}
+        </p>
+        <div class="recovery-actions">
+          <button type="button" class="btn btn-primary btn-sm" @click="restoreAutosave(recoverableAutosave)">
+            <i class="bi bi-arrow-counterclockwise me-1" aria-hidden="true"></i>Restore
+          </button>
+          <button type="button" class="btn btn-outline-secondary btn-sm" @click="openAutosaves">Older autosaves…</button>
+          <button type="button" class="btn btn-link btn-sm" @click="showAutosaveFolder(recoverableAutosave)">Show in folder</button>
+          <button type="button" class="btn btn-link btn-sm text-danger ms-auto" @click="deleteAutosaves(recoverableAutosave.map)">Discard</button>
+        </div>
+      </div>
+      <template v-else>
+        <h2 id="empty-workspace-title">No contact map open</h2>
+        <p>
+          Open a <code>.hict.hdf5</code>, <code>.mcool</code> or
+          <code>.hic</code> map, try an example, or continue a saved session.
+        </p>
+      </template>
       <div v-if="availableSessionFilename" class="empty-workspace-actions">
         <button type="button" class="btn btn-primary" :title="availableSessionFilename" @click="onAttached()">
           Continue with {{ sessionBasename(availableSessionFilename) }}
         </button>
       </div>
       <p v-if="automaticAttachError" class="text-danger" role="alert">{{ automaticAttachError }}</p>
-      <div class="empty-workspace-actions">
+      <div class="empty-workspace-actions" :class="{ 'recovery-open-actions': recoverableAutosave }">
         <button
           type="button"
           class="btn"
-          :class="availableSessionFilename ? 'btn-outline-secondary' : 'btn-primary'"
+          :class="availableSessionFilename || recoverableAutosave ? 'btn-outline-secondary' : 'btn-primary'"
           @click="upperFrame?.openFile()"
         >
           <i class="bi bi-folder2-open me-1" aria-hidden="true"></i>Open map…
@@ -353,7 +385,7 @@
           session…
         </button>
       </div>
-      <div class="empty-workspace-links">
+      <div v-if="!recoverableAutosave" class="empty-workspace-links">
         <span>Also:</span>
         <button
           type="button"
@@ -444,6 +476,9 @@ import {
 } from "@/app/core/export/FigureSnapshotDocument";
 import { ensureMapFonts } from "@/app/core/rendering/MapFonts";
 import UpperFrame from "@/app/ui/components/upper_ribbon/UpperFrame.vue";
+import AutosavedSessionsDialog from "@/app/ui/components/common/AutosavedSessionsDialog.vue";
+import { formatAutosaveDate, formatAutosaveTime } from "@/app/ui/autosaveDisplay";
+import { useNotificationCenterStore } from "@/app/stores/notificationCenterStore";
 import { ActiveTool } from "@/app/core/mapmanagers/HiCViewAndLayersManager";
 import { useModalFocus } from "@/app/ui/modalFocus";
 import UnsavedEditsDialog from "@/app/ui/components/common/UnsavedEditsDialog.vue";
@@ -456,7 +491,9 @@ import {
 } from "@/app/core/mapmanagers/ContactMapManager";
 import { renderedVectorGeometry } from "@/app/core/mapmanagers/viewportVectorGeometry";
 import {
+  computed,
   defineAsyncComponent,
+  h,
   onMounted,
   onUnmounted,
   ref,
@@ -494,7 +531,8 @@ import {
 } from "@/app/stores/sessionStore";
 import { useMatrixViewStore } from "@/app/stores/matrixViewStore";
 import { useRemoteBlastResultsStore } from "@/app/stores/remoteBlastResultsStore";
-import { GetVisualizationOptionsRequest } from "@/app/core/net/api/request";
+import { GetVisualizationOptionsRequest, type SessionAutosaveEntry, type SessionAutosaveList,
+  type SessionAutosaveStatus } from "@/app/core/net/api/request";
 import { validatedDiagonalMask } from "@/app/core/visualization/diagonalMask";
 import {
   dismissTopmostEscDialog,
@@ -541,6 +579,94 @@ const networkManager: NetworkManager = new NetworkManager(
   resolveApiBase(window.location, import.meta.env),
   undefined
 );
+const autosaves = ref<SessionAutosaveList>({ files: [], totalBytes: 0, retentionDays: 14, directory: "" });
+const autosavesLoading = ref(false);
+const autosavesOpen = ref(false);
+const autosavesError = ref("");
+const autosaveStatus = ref<SessionAutosaveStatus>();
+const recoveredUnsavedEdits = ref(0);
+const notifications = useNotificationCenterStore();
+let seenAutosaveWarning = "";
+let autosavePollTime = 0;
+let autosaveHost = networkManager.host;
+const recoverableAutosave = computed(() => availableSessionFilename.value ? undefined : autosaves.value.files[0]);
+const recoveryScreen = computed(() => !mapManager.value && !!recoverableAutosave.value
+  && !checkingStartupSession.value && !openProgressVisible.value && !wizardOpen.value);
+const autosaveStatusLine = computed(() => {
+  const status = autosaveStatus.value;
+  if (!status?.lastAutosaveAt || !mapManager.value) return "";
+  return `Autosaved ${formatAutosaveTime(status.lastAutosaveAt)} · ${status.editsSinceSave} ${status.editsSinceSave === 1 ? "edit" : "edits"} not in a saved session`;
+});
+async function refreshAutosaveStatus(): Promise<void> {
+  const host = networkManager.host;
+  try {
+    const status = await networkManager.requestManager.autosaveStatus();
+    if (host !== networkManager.host) return;
+    autosaveStatus.value = status;
+    const warningKey = `${host}:${status.warningId}:${status.warning}`;
+    if (status.warning && seenAutosaveWarning !== warningKey) {
+      notifications.add("warning", status.warning);
+      seenAutosaveWarning = warningKey;
+    }
+  } catch {
+    if (host === networkManager.host) autosaveStatus.value = undefined;
+  }
+}
+async function refreshAutosaves(showError = false): Promise<void> {
+  const host = networkManager.host;
+  autosavesLoading.value = true;
+  autosavesError.value = "";
+  try {
+    const list = await networkManager.requestManager.listAutosaves();
+    if (host === networkManager.host) autosaves.value = list;
+  } catch (error) {
+    if (host === networkManager.host) {
+      autosaves.value = { files: [], retentionDays: 14, totalBytes: 0, directory: "" };
+      if (showError) autosavesError.value = failureDetails("Autosaved sessions", error).message;
+    }
+  } finally {
+    if (host === networkManager.host) autosavesLoading.value = false;
+  }
+}
+function openAutosaves(): void {
+  autosavesOpen.value = true;
+  void refreshAutosaves(true);
+}
+async function restoreAutosave(entry: SessionAutosaveEntry): Promise<void> {
+  try {
+    const contents = await networkManager.requestManager.readAutosave(entry.file);
+    autosavesOpen.value = false;
+    await onOpenSession(new File([JSON.stringify(contents)], entry.file, { type: "application/json" }), entry);
+  } catch (error) {
+    reportFailure("Restore", error);
+    await refreshAutosaves(autosavesOpen.value);
+  }
+}
+async function showAutosaveFolder(entry: SessionAutosaveEntry): Promise<void> {
+  try {
+    await networkManager.requestManager.showAutosaveInFolder(entry.file);
+  } catch (error) {
+    reportFailure("Show in folder", error);
+  }
+}
+async function deleteAutosaves(map?: string): Promise<void> {
+  const reopenList = autosavesOpen.value;
+  autosavesOpen.value = false;
+  const decision = await askForConfirmation({
+    title: map ? "Discard autosaved work?" : "Delete all autosaved sessions?",
+    body: map ? `Delete all autosaves for ${sessionBasename(map)}?` : "",
+    tone: "danger", icon: "bi-exclamation-triangle", confirmLabel: map ? "Discard" : "Delete all",
+  });
+  autosavesOpen.value = reopenList;
+  if (decision !== "confirm") return;
+  try {
+    await networkManager.requestManager.deleteAutosaves(map ? { map } : { all: true });
+    await Promise.all([refreshAutosaves(autosavesOpen.value), refreshAutosaveStatus()]);
+  } catch (error) {
+    reportFailure("Delete autosaves", error);
+  }
+}
+
 const availableSessionFilename = ref("");
 const autoAttachEnabled = new URLSearchParams(window.location.search).get("attach") !== "0";
 const checkingStartupSession = ref(autoAttachEnabled);
@@ -567,6 +693,7 @@ watch(mapManager, async (manager, _previous, onCleanup) => {
   } catch {
     // A server without an available map will show the normal open screen.
   } finally {
+    if (current && !mapManager.value && !availableSessionFilename.value) await refreshAutosaves();
     if (autoAttach) {
       checkingStartupSession.value = false;
       continuingSession.value = "";
@@ -647,6 +774,8 @@ let workspaceRestoring = false;
 const workspaceConflict = ref(false);
 let lastWorkspaceSnapshot = "";
 let lastSessionClientState = "";
+let pendingClientFingerprint = "";
+let pendingClientSince = 0;
 let sessionClientStateInFlight = false;
 
 function captureSessionClientSettings(manager: ContactMapManager,
@@ -672,6 +801,12 @@ async function persistSessionClientState(): Promise<void> {
   const dirty = manager.figureSnapshots.dirty;
   const fingerprint = JSON.stringify([version.session, version.revision, manager.figureSnapshots.revision, settings, dirty]);
   if (fingerprint === lastSessionClientState) return;
+  if (fingerprint !== pendingClientFingerprint) {
+    pendingClientFingerprint = fingerprint;
+    pendingClientSince = performance.now();
+    return;
+  }
+  if (performance.now() - pendingClientSince < 2000) return;
   sessionClientStateInFlight = true;
   try {
     await requests.storeSessionClientState(version, { ...settings, figureSnapshots: manager.figureSnapshots.documents() }, dirty);
@@ -973,6 +1108,7 @@ function syncUiChromePalette(): void {
 
 function resetState() {
   lastWorkspaceSnapshot = "";
+  recoveredUnsavedEdits.value = 0;
   workspaceConflict.value = false;
   mapManager.value?.dispose();
   networkManager.mapManager = undefined;
@@ -984,13 +1120,21 @@ function resetState() {
 }
 
 async function onClosed() {
-  if (!(await confirmDiscardUnsavedEdits("close this map"))) return;
+  if (hasUnsavedSessionChanges()) {
+    if (!(await confirmDiscardUnsavedEdits("close this map"))) return;
+  } else if (autosaveStatus.value?.lastAutosaveAt) {
+    const decision = await askForConfirmation({
+      title: "Discard autosaved work?", body: `Delete all autosaves for ${sessionBasename(filename.value ?? "")}?`,
+      tone: "danger", icon: "bi-exclamation-triangle", confirmLabel: "Discard",
+    });
+    if (decision !== "confirm") return;
+  }
   const manager = mapManager.value;
   const closing = networkManager.requestManager.closeFile(
-    manager?.visualizationManager.waitForPendingOptionRequests()
+    manager?.visualizationManager.waitForPendingOptionRequests(), true
   );
   resetState();
-  void closing.catch((error) => reportFailure("Close map", error));
+  void closing.then(() => refreshAutosaves()).catch((error) => reportFailure("Close map", error));
 }
 
 /**
@@ -1002,6 +1146,7 @@ async function adoptSession(
   attached: AttachedSession,
   options: { fresh: boolean; workspaceState?: WorkspaceState }
 ): Promise<ContactMapManager> {
+  recoveredUnsavedEdits.value = 0;
   const previousSnapshots = !options.fresh
     ? mapManager.value?.figureSnapshots
     : undefined;
@@ -1072,6 +1217,7 @@ async function onAttached(address = networkManager.host, automatic = false): Pro
       ? await networkManager.requestManager.getContinuationStatus().catch(() => undefined)
       : undefined;
     if (status) {
+      recoveredUnsavedEdits.value = status.recoveredEdits ?? 0;
       const summary = networkManager.requestManager.history.summary;
       if (summary && status.session === summary.session && status.savedCurrentId !== undefined) {
         networkManager.requestManager.markAssemblySaved({ session: summary.session,
@@ -1082,13 +1228,18 @@ async function onAttached(address = networkManager.host, automatic = false): Pro
         }
       }
     }
+    void refreshAutosaveStatus();
     if (automatic) {
       const count = status?.pendingEditCount ?? networkManager.requestManager.getUnsavedAssemblyEditCount();
       const toastId = "continued-running-session";
+      const timestamp = (await networkManager.requestManager.autosaveStatus().catch(() => undefined))?.lastAutosaveAt;
+      const next = timestamp ? ` · autosaved ${formatAutosaveTime(timestamp)}` : "";
       toast.success("Continued your session", {
         id: toastId,
+        position: "bottom-right",
+        icon: h("i", { class: "bi bi-link-45deg text-success", "aria-hidden": "true" }),
         duration: 6000,
-        description: `${sessionBasename(attached.filename)} · ${count} ${count === 1 ? 'edit' : 'edits'}`,
+        description: `${sessionBasename(attached.filename)} · ${count} ${count === 1 ? 'edit' : 'edits'}${next}`,
         action: { label: "Dismiss", onClick: () => toast.dismiss(toastId) },
       });
     } else toast.success("Attached to session " + attached.filename);
@@ -1659,7 +1810,7 @@ useEscDismissableDialog({
 /** Resolves true when the action may go ahead: nothing to lose, edits saved, or discarding chosen. */
 function hasUnsavedSessionChanges(): boolean {
   return (
-    networkManager.requestManager.hasUnsavedAssemblyEdits() ||
+    networkManager.requestManager.hasUnsavedAssemblyEdits() || recoveredUnsavedEdits.value > 0 ||
     !!mapManager.value?.figureSnapshots.dirty
   );
 }
@@ -1675,7 +1826,7 @@ let desktopCloseApproved = false;
 async function confirmDesktopWindowClose(): Promise<boolean> {
   if (hasUnsavedSessionChanges() && uiSettingsStore.confirmDesktopClose) {
     if (unsavedPrompt.value) return false;
-    const count = networkManager.requestManager.getUnsavedAssemblyEditCount();
+    const count = networkManager.requestManager.getUnsavedAssemblyEditCount() + recoveredUnsavedEdits.value;
     const proceed = await new Promise<boolean>((resolve) => {
       unsavedPrompt.value = { action: "close this window", busy: false, error: "", closeWindow: count || 1, resolve };
     });
@@ -1822,8 +1973,17 @@ async function onSaveSession(): Promise<boolean> {
     networkManager.requestManager.markAssemblySaved(savedState);
     manager.figureSnapshots.markSaved(savedSnapshotRevision);
     if (captured) {
-      await networkManager.requestManager.acknowledgeSessionSave(captured, !manager.figureSnapshots.dirty)
-        .catch((error) => console.warn("Could not acknowledge the saved session", error));
+      const requests = networkManager.requestManager;
+      const finalized = !manager.figureSnapshots.dirty;
+      if (finalized) await requests.storeSessionClientState(captured, clientState, false).catch(() => undefined);
+      try {
+        const workspaceVersion = (snapshot.workspace as { workspaceVersion?: { session: string; revision: number } } | undefined)?.workspaceVersion;
+        await requests.acknowledgeSessionSave(captured, finalized, (snapshot.primary as { filename: string }).filename, String(envelope.savedAt), workspaceVersion);
+        recoveredUnsavedEdits.value = 0;
+        void refreshAutosaveStatus();
+      } catch (error) {
+        console.warn("Could not acknowledge the saved session", error);
+      }
     }
     const newerEdits = hasUnsavedSessionChanges();
     sessionSaveNotice.value = newerEdits
@@ -2037,9 +2197,70 @@ async function restoreCoverageNormalization(
   }
 }
 
+async function restoreWithMissingFiles(snapshot: Record<string, unknown>, autosave?: SessionAutosaveEntry): Promise<AttachedSession | null> {
+  const requests = networkManager.requestManager;
+  const replacements: Record<string, string> = {};
+  let candidate = snapshot;
+  for (;;) {
+    try {
+      return await requests.restoreSession(autosave ? { autosaveFile: autosave.file, replacements } : candidate);
+    } catch (error) {
+      const response = (error as { response?: { status?: number; data?: { missingResource?: string } } }).response;
+      const missing = response?.status === 409 ? response.data?.missingResource : undefined;
+      if (!missing || Object.hasOwn(replacements, missing)) throw error;
+      const extension = missing.toLowerCase();
+      const type = isHiCTMapFilename(missing) ? "HiCT map"
+        : /\.(fasta|fa|fna|fas)(\.gz)?$/.test(extension) ? "FASTA" : "track";
+      const list = type === "HiCT map" ? await requests.listFiles()
+        : type === "FASTA" ? await requests.listFASTAFiles() : await requests.listTrackFiles();
+      const backup = sessionBusy.value;
+      sessionBusy.value = "";
+      try {
+        const decision = await askForConfirmation({
+          title: `Where is “${pathBasename(missing)}”?`,
+          body: `The saved session links this ${type}, but it could not be found. Choose its new location.`,
+          tone: "info", icon: "bi-folder2-open", confirmLabel: "Choose file…", cancelLabel: "Cancel restore",
+        });
+        if (decision !== "confirm") return null;
+        const selection = await chooseSessionFile(type, list, `Choose ${type} file`);
+        if (!selection || selection === missing) return null;
+        replacements[missing] = selection;
+        if (!autosave) candidate = replaceMissingSessionResources(snapshot, replacements);
+      } finally {
+        sessionBusy.value = backup;
+      }
+    }
+  }
+}
+
+function replaceMissingSessionResources(snapshot: Record<string, unknown>, replacements: Record<string, string>): Record<string, unknown> {
+  const result = structuredClone(snapshot);
+  const replace = (object: unknown, ...fields: string[]): void => {
+    if (!object || typeof object !== "object") return;
+    const record = object as Record<string, unknown>;
+    for (const field of fields) {
+      const path = record[field];
+      if (typeof path !== "string") continue;
+      const normalized = path.replace(/\\/g, "/");
+      if (Object.hasOwn(replacements, normalized)) record[field] = replacements[normalized];
+    }
+  };
+  replace(result.primary, "filename", "fastaFilename");
+  replace(result.secondary, "filename", "fastaFilename");
+  for (const layer of Array.isArray(result.layers) ? result.layers : []) {
+    replace(layer, "path");
+    replace(layer.source, "filename", "fastaFilename");
+  }
+  for (const track of Array.isArray(result.tracks) ? result.tracks : []) {
+    if (track.type !== "COOLER_WEIGHTS") replace(track, "sourceFile");
+  }
+  return result;
+}
+
 async function restoreCompleteSession(
   session: Record<string, unknown>,
-  preparedSnapshots: readonly FigureSnapshot[] = []
+  preparedSnapshots: readonly FigureSnapshot[] = [],
+  autosave?: SessionAutosaveEntry
 ): Promise<void> {
   const snapshot = session["snapshot"] as Record<string, unknown>;
   const client = session["client"] as {
@@ -2056,13 +2277,13 @@ async function restoreCompleteSession(
   workspaceRestoring = true;
   try {
     await mapManager.value?.visualizationManager.waitForPendingOptionRequests();
-    const restored = await networkManager.requestManager.restoreSession(
-      snapshot
-    );
+    const restored = await restoreWithMissingFiles(snapshot, autosave);
+    if (!restored) return;
     await adoptSession(restored, {
       fresh: true,
       workspaceState: client.workspace ?? undefined,
     });
+    if (autosave) recoveredUnsavedEdits.value = Math.max(1, autosave.edits);
     mapManager.value?.figureSnapshots.restore(preparedSnapshots);
     sessionStore.setSavedLocations(client.savedLocations ?? []);
     sessionStore.setSavedVisualizationPresets(
@@ -2097,7 +2318,7 @@ async function restoreCompleteSession(
   }
 }
 
-async function onOpenSession(file: File): Promise<void> {
+async function onOpenSession(file: File, autosave?: SessionAutosaveEntry): Promise<void> {
   if (sessionOpenInFlight || sessionSaveInFlight) {
     toast.message("Wait for the current session operation to finish.");
     return;
@@ -2131,7 +2352,7 @@ async function onOpenSession(file: File): Promise<void> {
       session.version === 4 ||
       session.version === 5
     ) {
-      await restoreCompleteSession(session, preparedSnapshots);
+      await restoreCompleteSession(session, preparedSnapshots, autosave);
       return;
     }
     toast.message(
@@ -2361,10 +2582,16 @@ onMounted(() => {
   window.addEventListener("hict:layers-assembly-changed", onAssemblyLayerChanged);
   window.addEventListener("keydown", handleGlobalEscape, true);
   syncUiChromePalette();
+  void refreshAutosaveStatus();
   workspaceTimer = window.setInterval(() => {
     void mapManager.value?.viewAndLayersManager.pollRegisteredLayerUpdates();
     void persistWorkspace();
     void persistSessionClientState();
+    if (autosaveHost !== networkManager.host || Date.now() - autosavePollTime >= 5000) {
+      autosaveHost = networkManager.host;
+      autosavePollTime = Date.now();
+      void refreshAutosaveStatus();
+    }
   }, 1000);
 });
 
@@ -2394,6 +2621,47 @@ function onFileSelected(newFilename: string, converted = false) {
 </script>
 
 <style scoped>
+.recovery-workspace :deep(.workspace-component) {
+  background: var(--bs-tertiary-bg);
+}
+.recovery-workspace :deep(.workspace-component > *) {
+  visibility: hidden;
+}
+.empty-workspace-prompt.empty-workspace-prompt--recovery {
+  top: 94px;
+  width: min(592px, calc(100vw - 32px));
+  transform: translateX(-50%);
+  padding: 0;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+}
+.recovery-card {
+  width: 100%;
+  max-width: 560px;
+  padding: 14px 16px;
+  margin: 0 auto;
+  border: 1px solid #fedf89;
+  border-inline-start: 4px solid #f79009;
+  border-radius: .6rem;
+  background: var(--bs-body-bg);
+  box-shadow: 0 2px 8px rgba(16, 24, 40, .06);
+}
+.empty-workspace-prompt .recovery-card h2 { font-size: 16px; font-weight: 700; }
+.recovery-card h2 .bi { color: #f79009; }
+.empty-workspace-prompt .recovery-card p { margin-bottom: 4px; font-size: 14px; color: var(--bs-secondary-color); }
+.empty-workspace-prompt .recovery-card .recovery-meta {
+  margin: 8px 0 10px;
+  padding: 6px 9px;
+  border: 1px solid var(--bs-border-color);
+  border-radius: .375rem;
+  background: var(--bs-tertiary-bg);
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.recovery-actions { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+.recovery-open-actions { margin-top: 14px; }
 .modal-notifications {
   --hict-guidance-visibility: hidden;
 }

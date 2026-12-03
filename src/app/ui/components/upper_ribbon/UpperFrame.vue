@@ -25,6 +25,8 @@
       ref="navigationBar"
       :networkManager="props.networkManager"
       :mapManager="props.mapManager"
+      :autosave-status-line="props.autosaveStatusLine"
+      @autosaves="emit('autosaves')"
       @jobResult="emit('jobResult', $event)"
       @selected="onFileSelected"
       @closed="onClosed"
@@ -37,7 +39,7 @@
       @fastaOnlyRequested="emit('fastaOnlyRequested')"
       @examplesRequested="emit('examplesRequested')"
     ></NavigationBar>
-    <HeaderRibbon :mapManager="props.mapManager" :mapOpening="props.mapOpening" />
+    <HeaderRibbon v-show="props.showRibbon !== false" :mapManager="props.mapManager" :mapOpening="props.mapOpening" />
   </div>
 </template>
 
@@ -54,6 +56,7 @@ const emit = defineEmits<{
   (e: "closed"): void;
   (e: "attached", address: string): void;
   (e: "saveSession"): void;
+  (e: "autosaves"): void;
   (e: "openSession", file: File): void;
   (e: "agpLoaded", filename: string): void;
   (e: "fastaLinked", filename: string): void;
@@ -66,6 +69,8 @@ const props = defineProps<{
   networkManager: NetworkManager;
   mapManager?: ContactMapManager;
   mapOpening?: boolean;
+  autosaveStatusLine?: string;
+  showRibbon?: boolean;
 }>();
 
 const navigationBar = ref<InstanceType<typeof NavigationBar> | null>(null);

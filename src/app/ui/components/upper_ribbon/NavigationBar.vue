@@ -134,6 +134,24 @@
                   ></a
                 >
               </li>
+              <li v-if="props.autosaveStatusLine" class="dropdown-item-text text-success small">
+                <i class="bi bi-check2-circle me-2" aria-hidden="true"></i>{{ props.autosaveStatusLine }}
+              </li>
+              <li>
+                <button type="button" class="dropdown-item" @click="emit('autosaves')">
+                  <i class="bi bi-life-preserver me-2" aria-hidden="true"></i>Autosaved sessions…
+                </button>
+              </li>
+              <li><hr class="dropdown-divider" /></li>
+              <li>
+                <a
+                  class="dropdown-item"
+                  href="#"
+                  :class="{ disabled: !props.mapManager }"
+                  @click.prevent="onCloseClicked"
+                  >Close map</a
+                >
+              </li>
               <li>
                 <a
                   class="dropdown-item"
@@ -178,15 +196,6 @@
                 >
               </li>
               <li><hr class="dropdown-divider" /></li>
-              <li>
-                <a
-                  class="dropdown-item"
-                  href="#"
-                  :class="{ disabled: !props.mapManager }"
-                  @click.prevent="onCloseClicked"
-                  >Close map</a
-                >
-              </li>
               <li v-if="canQuit">
                 <a class="dropdown-item" href="#" @click.prevent="onQuitClicked"
                   >Quit HiCT</a
@@ -1889,6 +1898,7 @@ const emit = defineEmits<{
   (e: "closed"): void;
   (e: "attached", address: string): void;
   (e: "saveSession"): void;
+  (e: "autosaves"): void;
   (e: "openSession", file: File): void;
   (e: "agpLoaded", filename: string): void;
   (e: "fastaLinked", filename: string): void;
@@ -1948,6 +1958,7 @@ const navbarPopperConfig = JSON.stringify({
 const props = defineProps<{
   networkManager: NetworkManager;
   mapManager?: ContactMapManager;
+  autosaveStatusLine?: string;
 }>();
 
 const errorMessage: Ref<unknown | null> = ref(null);

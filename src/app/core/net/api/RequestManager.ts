@@ -116,6 +116,10 @@ import {
   ImportNameMappingRequest,
   ReloadTilesRequest,
   GetSessionSnapshotRequest,
+  SessionAutosaveRequest,
+  type AutosaveDelete,
+  type SessionAutosaveStatus,
+  type SessionAutosaveList,
   RestoreSessionRequest,
   AttachSessionRequest,
   SessionAvailabilityRequest,
@@ -1242,10 +1246,10 @@ class RequestManager {
       }));
   }
 
-  public closeFile(pendingOptions?: Promise<void>): Promise<void> {
+  public closeFile(pendingOptions?: Promise<void>, discardAutosave = false): Promise<void> {
     const close = async () => {
       await pendingOptions?.catch(() => undefined);
-      await this.sendRequest(new CloseFileRequest());
+      await this.sendRequest(new CloseFileRequest(discardAutosave));
       this.assemblySavedMark = null;
       this.resetNormalization("PRIMARY");
       this.resetNormalization("SECONDARY");
@@ -1276,7 +1280,7 @@ class RequestManager {
 
   public async getContinuationStatus(): Promise<{
     session?: string; pendingEditCount?: number; savedCurrentId?: number; savedPosition?: number;
-    unsavedFigures?: boolean; clientState?: { figureSnapshots?: unknown };
+    unsavedFigures?: boolean; recoveredEdits?: number; clientState?: { figureSnapshots?: unknown };
   }> {
     const host = this.networkManager.host.replace(/\/+$/, "");
     const response = await axios.get(`${host}/launcher/session`, { params: { saveDetails: 1 } });
@@ -1382,18 +1386,45 @@ class RequestManager {
     state: Record<string, unknown>,
     unsavedFigures: boolean
   ): Promise<void> {
-    const host = this.networkManager.host.replace(/\/+$/, "");
-    await axios.post(`${host}/session/client-state`, {
-      session: version.session, revision: version.revision, state, unsavedFigures,
-    });
+    await this.sendRequest(new SessionAutosaveRequest({
+      action: "client-state", session: version.session, revision: version.revision, state, unsavedFigures,
+    }));
   }
 
   public async acknowledgeSessionSave(
     version: Pick<HistorySummary, "session" | "revision">,
-    figuresSaved: boolean
+    figuresSaved: boolean, map: string, savedAt: string,
+    workspaceVersion?: { session: string; revision: number }
   ): Promise<void> {
+    await this.sendRequest(new SessionAutosaveRequest({
+      action: "saved", session: version.session, revision: version.revision, figuresSaved, map, savedAt, workspaceVersion,
+    }));
+  }
+
+  public async autosaveStatus(): Promise<SessionAutosaveStatus> {
     const host = this.networkManager.host.replace(/\/+$/, "");
-    await axios.post(`${host}/session/saved`, { session: version.session, revision: version.revision, figuresSaved });
+    const request = new SessionAutosaveRequest({ action: "status" });
+    return (await axios.get(`${host}${request.requestPath}`)).data;
+  }
+
+  public async listAutosaves(): Promise<SessionAutosaveList> {
+    const host = this.networkManager.host.replace(/\/+$/, "");
+    const request = new SessionAutosaveRequest({ action: "list" });
+    return (await axios.get(`${host}${request.requestPath}`)).data;
+  }
+
+  public async readAutosave(file: string): Promise<Record<string, unknown>> {
+    const host = this.networkManager.host.replace(/\/+$/, "");
+    const request = new SessionAutosaveRequest({ action: "file", file });
+    return (await axios.get(`${host}${request.requestPath}`, { params: { file } })).data;
+  }
+
+  public async deleteAutosaves(selection: AutosaveDelete): Promise<void> {
+    await this.sendRequest(new SessionAutosaveRequest({ action: "delete", selection }));
+  }
+
+  public async showAutosaveInFolder(file: string): Promise<void> {
+    await this.sendRequest(new SessionAutosaveRequest({ action: "show", file }));
   }
 
   public async listFiles(): Promise<string[]> {

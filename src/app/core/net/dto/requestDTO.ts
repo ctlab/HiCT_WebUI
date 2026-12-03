@@ -28,6 +28,7 @@ import {
   AlignmentDetailRequest,
   GetSessionSnapshotRequest,
   RestoreSessionRequest,
+  SessionAutosaveRequest,
   ListFilesRequest,
   ListFilesDetailedRequest,
   ListDirectoryRequest,
@@ -347,6 +348,10 @@ abstract class HiCTAPIRequestDTO<
         return new CloseSecondarySourceRequestDTO(
           entity as CloseSecondarySourceRequest
         );
+      case entity instanceof SessionAutosaveRequest: {
+        const { action, ...payload } = (entity as SessionAutosaveRequest).options;
+        return { toDTO: () => action === "delete" && "selection" in payload ? payload.selection : payload };
+      }
       case entity instanceof RestoreSessionRequest:
         return new RestoreSessionRequestDTO(entity as RestoreSessionRequest);
       case entity instanceof GetSessionSnapshotRequest:
@@ -1260,7 +1265,7 @@ class NormalizationRequestDTO extends HiCTAPIRequestDTO<NormalizationRequest> {
 
 class CloseFileRequestDTO extends HiCTAPIRequestDTO<CloseFileRequest> {
   toDTO(): Record<string, unknown> {
-    return {};
+    return this.entity.discardAutosave ? { discardAutosave: true } : {};
   }
 }
 

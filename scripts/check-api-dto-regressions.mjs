@@ -1275,3 +1275,22 @@ assert.equal(new trackCatalog.FileEntryResponseDTO({ path: "reads.bam", trackRej
 assert.equal(new trackCatalog.TrackSummaryResponseDTO({ trackId: "trk_4", fileSizeBytes: 25 })
   .toEntity().fileSizeBytes, 25);
 console.log("Track picker rejection, source size, strict import, explicit weights and reversible removal DTOs passed.");
+
+for (const [options, path, body] of [
+  [{ action: "status" }, "/session/autosave/status", {}],
+  [{ action: "list" }, "/session/autosave/list", {}],
+  [{ action: "file", file: "example.hict-session.json" }, "/session/autosave/file", { file: "example.hict-session.json" }],
+  [{ action: "show", file: "example.hict-session.json" }, "/session/autosave/show", { file: "example.hict-session.json" }],
+  [{ action: "delete", selection: { map: "example.hict.hdf5" } }, "/session/autosave/delete", { map: "example.hict.hdf5" }],
+  [{ action: "client-state", state: {}, session: "session", revision: 4, unsavedFigures: false },
+    "/session/autosave/client-state", { state: {}, session: "session", revision: 4, unsavedFigures: false }],
+  [{ action: "saved", map: "example.hict.hdf5", savedAt: "2026-12-04T00:00:00Z", session: "session", revision: 4, figuresSaved: true },
+    "/session/saved", { map: "example.hict.hdf5", savedAt: "2026-12-04T00:00:00Z", session: "session", revision: 4, figuresSaved: true }],
+]) {
+  const request = new requestClasses.SessionAutosaveRequest(options);
+  assert.equal(request.requestPath, path);
+  assert.deepEqual(HiCTAPIRequestDTO.toDTOClass(request).toDTO(), body);
+}
+assert.deepEqual(HiCTAPIRequestDTO.toDTOClass(new requestClasses.CloseFileRequest(true)).toDTO(), { discardAutosave: true });
+assert.deepEqual(HiCTAPIRequestDTO.toDTOClass(new requestClasses.RestoreSessionRequest({ autosaveFile: "example.hict-session.json" })).toDTO(),
+  { autosaveFile: "example.hict-session.json" });

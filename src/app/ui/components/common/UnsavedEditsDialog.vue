@@ -49,7 +49,9 @@
           </div>
           <div id="unsaved-edits-body" class="modal-body">
             <template v-if="closeWindow">
-              <p class="mb-2">Your {{ closeWindow === 1 ? 'edit stays' : `${closeWindow} edits stay` }} in the running HiCT session. Reopen HiCT from the Launcher and it continues where you left off.</p>
+              <p class="mb-2">Your {{ closeWindow === 1 ? 'edit stays' : `${closeWindow} edits stay` }} in the running HiCT session. Reopen HiCT from the Launcher and it continues where you left off.
+                <template v-if="autosaveSeconds"> Edits are also autosaved every {{ autosaveSeconds / 60 }}
+                  {{ autosaveSeconds === 60 ? 'minute' : 'minutes' }}.</template></p>
               <p class="mb-0">To keep {{ closeWindow === 1 ? 'it' : 'them' }} for sure, save a session.</p>
             </template>
             <template v-else><p class="mb-2">
@@ -126,6 +128,7 @@ defineProps<{
   action: string;
   assemblyChanges?: boolean;
   closeWindow?: number;
+  autosaveSeconds?: number;
   skipNext?: boolean;
   busy: boolean;
   error: string;

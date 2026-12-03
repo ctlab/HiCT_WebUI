@@ -181,6 +181,51 @@ export class RestoreSessionRequest implements HiCTAPIRequest {
   constructor(public readonly snapshot: Record<string, unknown>) {}
 }
 
+export type AutosaveDelete = { map: string } | { file: string } | { all: true };
+export type SessionAutosaveCall =
+  | { action: "status" | "list" }
+  | { action: "file" | "show"; file: string }
+  | { action: "delete"; selection: AutosaveDelete }
+  | { action: "client-state"; session: string; revision: number; state: Record<string, unknown>; unsavedFigures: boolean }
+  | { action: "saved"; session: string; revision: number; figuresSaved: boolean; map: string; savedAt: string;
+      workspaceVersion?: { session: string; revision: number } };
+
+export class SessionAutosaveRequest implements HiCTAPIRequest {
+  readonly requestPath: string;
+  constructor(public readonly options: SessionAutosaveCall) {
+    this.requestPath = options.action === "saved" ? "/session/saved" : `/session/autosave/${options.action}`;
+  }
+}
+
+export interface SessionAutosaveStatus {
+  enabled: boolean;
+  intervalSeconds: number;
+  lastAutosaveAt: string | null;
+  editsSinceSave: number;
+  lastSavedAt: string | null;
+  warning?: string | null;
+  warningId: number;
+}
+
+export interface SessionAutosaveEntry {
+  file: string;
+  map: string;
+  savedAt: string;
+  lastSavedAt: string | null;
+  edits: number;
+  fasta: boolean;
+  tracks: number;
+  layers: number;
+  sizeBytes: number;
+}
+
+export interface SessionAutosaveList {
+  files: SessionAutosaveEntry[];
+  directory: string;
+  totalBytes: number;
+  retentionDays: number;
+}
+
 export class UnscaffoldAllRequest implements HiCTAPIRequest {
   requestPath = "/unscaffold_all";
 }
@@ -283,6 +328,7 @@ export class CleanupProcessedStorageRequest implements HiCTAPIRequest {
 
 class CloseFileRequest implements HiCTAPIRequest {
   requestPath = "/close";
+  constructor(public readonly discardAutosave = false) {}
 }
 
 /** Starts computing square-root coverage vectors for a source. */
