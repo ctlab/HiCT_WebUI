@@ -36,7 +36,15 @@
     :selection="measurement"
     :map-manager="mapManager"
     :supported="repeatSupported"
+    :search-disabled-reason="searchDisabledReason"
     @clear="clearMeasurement"
+    @find-matches="findMatches"
+  />
+  <SequenceSearchModal
+    v-if="searchSequence && mapManager"
+    :map-manager="mapManager"
+    :initial-query="searchSequence"
+    @dismissed="searchSequence = undefined"
   />
   <AxisContextMenu
     v-if="contextMenu"
@@ -61,7 +69,7 @@
 <script setup lang="ts">
 import { sequenceLetterLayout } from "@/app/core/visualization/sequenceLetterMetrics";
 
-import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import {
   complementBase,
   sequenceStripSize,
@@ -85,10 +93,14 @@ import { useUiSettingsStore } from "@/app/stores/uiSettingsStore";
 import { SequenceAnalysisRequest } from "@/app/core/net/api/SequenceAnalysisRequest";
 import {
   measureBases,
+  reverseComplement,
   type SequenceMeasurement,
 } from "@/app/core/sequence/sequenceMeasurement";
 import SequenceMeasurementCard from "./SequenceMeasurementCard.vue";
 import { useEscDismissableDialog } from "@/app/ui/escapeDialogRegistry";
+const SequenceSearchModal = defineAsyncComponent(
+  () => import("../upper_ribbon/SequenceSearchModal.vue")
+);
 const props = defineProps<{
   mapManager?: ContactMapManager;
   axis: "horizontal" | "vertical";
@@ -117,6 +129,16 @@ const measurement = computed(() => {
     props.mapManager?.viewAndLayersManager.currentViewState.sequenceMeasurement;
   return selected?.axis === props.axis ? selected : undefined;
 });
+const searchSequence = ref<string>();
+const searchDisabledReason = computed(() =>
+  (measurement.value?.sequence.length ?? 0) < 7
+    ? "Select at least 7 bases to find all matches."
+    : undefined
+);
+function findMatches() {
+  if (measurement.value && !searchDisabledReason.value)
+    searchSequence.value = measurement.value.sequence;
+}
 const measurementBounds = ref<Record<string, string>>();
 function clearMeasurement() {
   props.mapManager?.viewAndLayersManager.setSequenceMeasurement();
@@ -488,11 +510,29 @@ function onContextMenu(event: MouseEvent) {
   const base = locateBase(event)?.base;
   const sequence = renderedBases.map((entry) => entry.base).join("");
   const showing = settings.sequenceShowReverseStrand;
+  const selected = measurement.value;
+  const selectionItems: ContextMenuItem[] = selected ? [
+    {
+      label: "Copy selected sequence",
+      run: () => void copyText(selected.sequence, "Selected sequence"),
+    },
+    {
+      label: "Copy reverse complement",
+      run: () => void copyText(reverseComplement(selected.sequence), "Reverse complement"),
+    },
+    {
+      label: "Find all matches…",
+      disabled: !!searchDisabledReason.value,
+      title: searchDisabledReason.value,
+      run: findMatches,
+    },
+  ] : [];
   contextMenu.value = {
     x: event.clientX,
     y: event.clientY,
     title: `FASTA · ${props.axis === "horizontal" ? "Columns" : "Rows"}`,
     items: [
+      ...selectionItems,
       {
         label: selectOnDrag.value ? "Drag to pan" : "Drag to select bases",
         run: () => {

@@ -1,5 +1,9 @@
 import { complementBase } from "../visualization/sequenceStrands";
 
+export function reverseComplement(sequence: string): string {
+  return [...sequence].reverse().map(complementBase).join("");
+}
+
 export type SequenceMeasurement = {
   axis: "horizontal" | "vertical";
   startBp: number;
@@ -34,9 +38,7 @@ export function measureBases(
     startBp,
     endBp,
     reverse,
-    sequence: reverse
-      ? [...forward].reverse().map(complementBase).join("")
-      : forward,
+    sequence: reverse ? reverseComplement(forward) : forward,
   };
 }
 

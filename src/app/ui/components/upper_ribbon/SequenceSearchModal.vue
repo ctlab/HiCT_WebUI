@@ -533,6 +533,7 @@ const props = defineProps<{
   requests?: RequestManager;
   initialRemote?: boolean;
   initialSelection?: boolean;
+  initialQuery?: string;
 }>();
 const emit = defineEmits<{ (e: "dismissed"): void }>();
 // Capture requests once per dialog. Local delivery is guarded by the original history session.
@@ -553,7 +554,7 @@ const selection =
         endBp: Math.max(...borders.leftBP, ...borders.rightBP),
       }
     : null;
-const queries = ref("");
+const queries = ref(props.initialQuery ?? "");
 const scope = ref<"assembly" | "selection">(
   props.initialSelection && selection ? "selection" : "assembly"
 );

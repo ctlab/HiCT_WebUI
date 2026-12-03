@@ -34,6 +34,15 @@
         <button
           type="button"
           class="btn btn-sm btn-outline-secondary"
+          :disabled="!!searchDisabledReason"
+          :title="searchDisabledReason"
+          @click="$emit('find-matches')"
+        >
+          Find all matches…
+        </button>
+        <button
+          type="button"
+          class="btn btn-sm btn-outline-secondary"
           @click="copyCoordinates"
         >
           Copy assembly coordinates
@@ -117,8 +126,9 @@ const props = defineProps<{
   mapManager: ContactMapManager;
   selection: SequenceMeasurement;
   supported: boolean;
+  searchDisabledReason?: string;
 }>();
-const emit = defineEmits<{ (event: "clear"): void }>();
+const emit = defineEmits<{ (event: "clear" | "find-matches"): void }>();
 const job = ref<RepeatPeriodJob>();
 const submitting = ref(false),
   error = ref("");
