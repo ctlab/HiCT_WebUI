@@ -80,11 +80,14 @@
               class="form-select mb-3"
             >
               <option value="assembly">Whole active assembly</option>
-              <option v-if="selection" value="selection">
-                Selected region · {{ regionDimensions(selection) }}
+              <option v-if="selectionDimensions" value="selection">
+                Selected region · {{ selectionDimensions }}
               </option>
               <option value="view" :disabled="!currentView">Current view</option>
             </select>
+            <p v-if="scope === 'selection' && fragmentedSelectionNote" class="form-text mb-2">
+              {{ fragmentedSelectionNote }}
+            </p>
             <div v-if="scopeWarning.length" class="alert alert-warning py-2" role="status">
               <div v-for="line in scopeWarning" :key="line">{{ line }}</div>
             </div>
@@ -521,7 +524,7 @@ import SequenceGapSettings from "./SequenceGapSettings.vue";
 import { useUiSettingsStore } from "@/app/stores/uiSettingsStore";
 import type { ContactMapManager } from "@/app/core/mapmanagers/ContactMapManager";
 import type { RegionBounds } from "@/app/core/mapmanagers/regionSelection";
-import { hiddenSelectionWarning } from "@/app/core/mapmanagers/hiddenSelection";
+import { hiddenRegionsWarning, hiddenSelectionWarning } from "@/app/core/mapmanagers/hiddenSelection";
 import {
   SequenceAnalysisRequest,
   type SequenceAnalysisJob,
@@ -607,15 +610,34 @@ function selectedRegion(): RegionBounds | undefined {
     };
   }
 }
-const initialSelection = props.initialOptions?.region ?? selectedRegion();
+const initialSelection = props.initialOptions?.regions ? undefined : props.initialOptions?.region ?? selectedRegion();
 const continuing = ref(false);
 const selection = computed(() => continuing.value ? selectedRegion() : initialSelection);
+const fragmentedSelection = computed(() => continuing.value ? undefined : props.initialOptions?.regions);
 const currentView = view.regionFromExtent(
   props.mapManager.getView().calculateExtent(props.mapManager.getMap().getSize())
 );
 function regionDimensions(region: RegionBounds): string {
   return `${formatLength(region.rowEnd - region.rowStart)} × ${formatLength(region.columnEnd - region.columnStart)}`;
 }
+const fragmentedLengths = computed(() => {
+  const regions = fragmentedSelection.value;
+  if (!regions) return;
+  const length = (intervals: typeof regions.rows) => intervals.reduce((sum, interval) => sum + interval.end - interval.start, 0);
+  return props.initialOptions?.originalRegionSpan ?? { rowBp: length(regions.rows), columnBp: length(regions.columns) };
+});
+const selectionDimensions = computed(() => {
+  const size = fragmentedLengths.value;
+  if (size) return `${formatLength(size.rowBp)} × ${formatLength(size.columnBp)}`;
+  return selection.value ? regionDimensions(selection.value) : "";
+});
+const fragmentedSelectionNote = computed(() => {
+  const regions = fragmentedSelection.value;
+  const size = fragmentedLengths.value;
+  if (!regions || !size) return "";
+  const dimensions = size.rowBp === size.columnBp ? formatLength(size.rowBp) : selectionDimensions.value;
+  return `The original ${dimensions} region is now in ${Math.max(regions.rows.length, regions.columns.length)} places`;
+});
 const k = ref(initialNumber("k", 21));
 const suggested = computed(() =>
   dotplotResolutionLevels(
@@ -684,6 +706,7 @@ const jobOptions = computed<SequenceOverlayOptions>(() => ({
   scope: scope.value === "assembly" ? "assembly" : "selection",
   displayMode: displayMode.value,
   region: scope.value === "view" ? currentView : scope.value === "selection" ? selection.value : undefined,
+  regions: scope.value === "selection" ? fragmentedSelection.value : undefined,
   resolutions: resolutions.value,
   mergeCompatible: mergeCompatible.value,
   ...(alignment
@@ -704,11 +727,14 @@ const jobOptions = computed<SequenceOverlayOptions>(() => ({
 }));
 const scopeWarning = computed(() => {
   const holder = props.mapManager.contigDimensionHolder;
+  const resolution = view.currentViewState.resolutionDesciptor.bpResolution;
+  const regions = jobOptions.value.regions;
+  if (regions) return hiddenRegionsWarning(holder, regions.rows, regions.columns, resolution).dialogLines;
   const size = holder.prefix_sum_bp.at(-1) ?? 0;
   const bounds = jobOptions.value.region ?? (scope.value === "assembly"
     ? { rowStart: 0, columnStart: 0, rowEnd: size, columnEnd: size } : undefined);
   return bounds
-    ? hiddenSelectionWarning(holder, bounds, view.currentViewState.resolutionDesciptor.bpResolution).dialogLines
+    ? hiddenSelectionWarning(holder, bounds, resolution).dialogLines
     : [];
 });
 const cost = ref<SequenceAnalysisEstimate | null>(null);
@@ -718,7 +744,7 @@ const findingFittingSizes = ref(false);
 const estimates = ref(new Map<string, SequenceAnalysisEstimate>());
 const pendingEstimates = new Map<string, Promise<SequenceAnalysisEstimate>>();
 const estimateContext = computed(() => JSON.stringify([
-  scope.value, jobOptions.value.region, gapLength.value,
+  scope.value, jobOptions.value.region, jobOptions.value.regions, gapLength.value,
   alignmentSettings.value, k.value, identity.value, sketchSize.value, delta.value, mergeCompatible.value,
 ]));
 function estimateKey(context: string, sizes: number[]): string {
@@ -805,7 +831,7 @@ watch(
     costError.value = "";
     acceptLargeOutput.value = false;
     if (invalid || unavailable || !sizes.length ||
-        (scope.value === "selection" && !selection.value)) return;
+        (scope.value === "selection" && !selectionDimensions.value)) return;
     const options = jobOptions.value;
     let active = true;
     const timer = window.setTimeout(async () => {
@@ -882,7 +908,7 @@ const busy = computed(
 const modal = computed(() => !continuing.value || delivered.value || busy.value);
 const generateDisabledReason = computed(() => {
   if (busy.value) return "Analysis is in progress.";
-  if (scope.value === "selection" && !selection.value) return "Select a region on the map";
+  if (scope.value === "selection" && !selectionDimensions.value) return "Select a region on the map";
   if (unavailableReason.value) return unavailableReason.value;
   if (resolutionError.value) return resolutionError.value;
   if (!resolutions.value.length) return "Choose at least one resolution.";

@@ -34,6 +34,8 @@ export interface SequenceOverlayOptions {
   resolutions: number[];
   mergeCompatible: boolean;
   region?: { rowStart: number; rowEnd: number; columnStart: number; columnEnd: number };
+  regions?: { rows: DotplotBounds[]; columns: DotplotBounds[] };
+  originalRegionSpan?: { rowBp: number; columnBp: number };
   sourceFastaFilename?: string;
   acceptLargeOutput?: boolean;
   [setting: string]: unknown;

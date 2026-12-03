@@ -1130,11 +1130,22 @@ sequenceAdapter.sendRequest = async (request) => {
 };
 assert.deepEqual((await sequenceAdapter.showDotplotResult("set-1", true)).layer, resultLayer);
 assert.equal((await sequenceAdapter.showDotplotResult("set-1", false)).layer, null);
+const { region: contiguousOverlayRegion, ...overlaySettings } = overlayOptions;
+const fragmentedOverlayOptions = {
+  ...overlaySettings,
+  regions: {
+    rows: [{ start: 50, end: 500 }, { start: 140000, end: 140500 }],
+    columns: [{ start: 150, end: 800 }],
+  },
+};
+assert.ok(contiguousOverlayRegion);
 for (const kind of ["dotplot", "moddotplot"]) {
   for (const action of ["estimate", "jobs"]) {
-    const request = new retrievalRequests.SequenceOverlayRequest(kind, action, overlayOptions);
-    assert.equal(request.requestPath, `/sequence/${kind}/${action}`);
-    assert.deepEqual(retrievalDtos.HiCTAPIRequestDTO.toDTOClass(request).toDTO(), overlayOptions);
+    for (const options of [overlayOptions, fragmentedOverlayOptions]) {
+      const request = new retrievalRequests.SequenceOverlayRequest(kind, action, options);
+      assert.equal(request.requestPath, `/sequence/${kind}/${action}`);
+      assert.deepEqual(retrievalDtos.HiCTAPIRequestDTO.toDTOClass(request).toDTO(), options);
+    }
   }
 }
 const legacyEstimate = new retrievalRequests.EstimateFastaDotplotRequest({
