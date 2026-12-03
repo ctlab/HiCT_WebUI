@@ -132,6 +132,8 @@ export const useUiSettingsStore = defineStore("uiSettings", () => {
   persistRef("hict.ui.mapAnchorTopLeft", mapAnchorTopLeft);
   const showMapZoomControls = ref(readStored("hict.ui.showMapZoomControls", true));
   persistRef("hict.ui.showMapZoomControls", showMapZoomControls);
+  const confirmDesktopClose = ref(readStored("hict.ui.confirmDesktopClose", true));
+  persistRef("hict.ui.confirmDesktopClose", confirmDesktopClose);
   const customZoomSliderEnabled = ref(false);
   const binaryTileTransportEnabled = ref(false);
   const rulerCoordinateMode = ref<"global" | "contig" | "scaffold">(
@@ -215,6 +217,7 @@ export const useUiSettingsStore = defineStore("uiSettings", () => {
     modDotPlotThreads,
     mapAnchorTopLeft,
     showMapZoomControls,
+    confirmDesktopClose,
     customZoomSliderEnabled,
     binaryTileTransportEnabled,
     rulerCoordinateMode,

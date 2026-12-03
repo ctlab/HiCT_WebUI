@@ -218,6 +218,41 @@ function createWindow(baseUrl: URL, bundled: BundledUiServer): BrowserWindow {
     },
   });
 
+  let closePromptOpen = false;
+  let approvedClose = false;
+  mainWindow.webContents.on("will-prevent-unload", (event) => {
+    if (approvedClose) event.preventDefault();
+  });
+  mainWindow.on("close", (event) => {
+    if (approvedClose) return;
+    event.preventDefault();
+    if (closePromptOpen) return;
+    closePromptOpen = true;
+    void (async () => {
+      let proceed: unknown;
+      try {
+        proceed = await mainWindow.webContents.executeJavaScript("window.hictConfirmDesktopClose?.()");
+      } catch (error) {
+        console.warn("Could not open the HiCT close dialog in the page", error);
+      }
+      if (mainWindow.isDestroyed()) return;
+      if (typeof proceed !== "boolean") {
+        const answer = await dialog.showMessageBox(mainWindow, {
+          type: "question",
+          title: "HiCT",
+          message: "Close this HiCT window?",
+          detail: "Your edits stay in the running HiCT session. To keep them for sure, save a session.",
+          buttons: ["Cancel", "Close window"], cancelId: 0, defaultId: 0,
+        });
+        proceed = answer.response === 1;
+      }
+      if (proceed && !mainWindow.isDestroyed()) {
+        approvedClose = true;
+        mainWindow.close();
+      }
+    })().catch(error => console.error("Could not close the HiCT window", error)).finally(() => { closePromptOpen = false; });
+  });
+
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     if (isAllowedHiCTUrl(url, baseUrl)) {
       return { action: "allow" };

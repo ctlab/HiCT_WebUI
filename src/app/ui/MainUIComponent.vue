@@ -110,6 +110,8 @@
       :assembly-changes="
         networkManager.requestManager.hasUnsavedAssemblyEdits()
       "
+      :close-window="unsavedPrompt.closeWindow"
+      v-model:skip-next="unsavedPrompt.skipNext"
       :error="unsavedPrompt.error"
       @save="onUnsavedPromptSave"
       @discard="finishUnsavedPrompt(true)"
@@ -407,6 +409,7 @@ import {
   MAX_SESSION_BYTES,
   createSessionEnvelope,
   parseSessionDocument,
+  type SessionClientState,
 } from "@/app/core/mapmanagers/SessionDocument";
 import type {
   AttachedSession,
@@ -623,6 +626,44 @@ let workspaceSaveInFlight = false;
 let workspaceRestoring = false;
 const workspaceConflict = ref(false);
 let lastWorkspaceSnapshot = "";
+let lastSessionClientState = "";
+let sessionClientStateInFlight = false;
+
+function captureSessionClientSettings(manager: ContactMapManager,
+  sourceNormalizationWeights: SessionClientState["sourceNormalizationWeights"]): SessionClientState {
+  return {
+    sourceNormalizationWeights,
+    workspace: JSON.parse(JSON.stringify(captureWorkspace(manager))) as Record<string, unknown>,
+    savedLocations: JSON.parse(JSON.stringify(sessionStore.savedLocations)),
+    savedVisualizationPresets: JSON.parse(JSON.stringify(sessionStore.savedVisualizationPresets)),
+  };
+}
+
+async function persistSessionClientState(): Promise<void> {
+  const manager = mapManager.value;
+  const requests = networkManager.requestManager;
+  const version = requests.history.applied;
+  if (!manager || !version || sessionClientStateInFlight || workspaceRestoring || manager.isExporting) return;
+  const view = manager.getView();
+  if (view.getAnimating() || view.getInteracting()) return;
+  const sources: NormalizationSource[] = sessionStore.secondaryMapFilename ? ["PRIMARY", "SECONDARY"] : ["PRIMARY"];
+  const settings = captureSessionClientSettings(manager, Object.fromEntries(sources.map(source =>
+    [source, requests.getNormalizationWeightsMode(source)])));
+  const dirty = manager.figureSnapshots.dirty;
+  const fingerprint = JSON.stringify([version.session, version.revision, manager.figureSnapshots.revision, settings, dirty]);
+  if (fingerprint === lastSessionClientState) return;
+  sessionClientStateInFlight = true;
+  try {
+    await requests.storeSessionClientState(version, { ...settings, figureSnapshots: manager.figureSnapshots.documents() }, dirty);
+    if (manager === mapManager.value) lastSessionClientState = fingerprint;
+  } catch (error) {
+    const status = (error as { response?: { status?: number } })?.response?.status;
+    if (status === 404) lastSessionClientState = fingerprint;
+    else if (status !== 409) console.warn("Could not share the current session with the Launcher", error);
+  } finally {
+    sessionClientStateInFlight = false;
+  }
+}
 
 function workspaceAutosaveFingerprint(state: WorkspaceState): string {
   // Opening another layer's controls is local to this window. Save the
@@ -1554,6 +1595,8 @@ const unsavedPrompt = ref<{
   action: string;
   busy: boolean;
   error: string;
+  closeWindow?: number;
+  skipNext?: boolean;
   resolve: (proceed: boolean) => void;
 } | null>(null);
 
@@ -1578,9 +1621,30 @@ function confirmDiscardUnsavedEdits(action: string): Promise<boolean> {
   });
 }
 
+let desktopCloseApproved = false;
+async function confirmDesktopWindowClose(): Promise<boolean> {
+  if (hasUnsavedSessionChanges() && uiSettingsStore.confirmDesktopClose) {
+    if (unsavedPrompt.value) return false;
+    const count = networkManager.requestManager.getUnsavedAssemblyEditCount();
+    const proceed = await new Promise<boolean>((resolve) => {
+      unsavedPrompt.value = { action: "close this window", busy: false, error: "", closeWindow: count || 1, resolve };
+    });
+    if (!proceed) return false;
+  }
+  desktopCloseApproved = true;
+  return true;
+}
+
+const desktopWindow = window as Window & {
+  hictConfirmDesktopClose?: () => Promise<boolean>;
+  hictDesktop?: object;
+  __TAURI__?: object;
+};
+
 function finishUnsavedPrompt(proceed: boolean): void {
   const prompt = unsavedPrompt.value;
   if (!prompt || prompt.busy) return;
+  if (proceed && prompt.skipNext) uiSettingsStore.confirmDesktopClose = false;
   unsavedPrompt.value = null;
   prompt.resolve(proceed);
 }
@@ -1595,8 +1659,7 @@ async function onUnsavedPromptSave(): Promise<void> {
   if (!current) return;
   current.busy = false;
   if (saved) {
-    unsavedPrompt.value = null;
-    current.resolve(true);
+    finishUnsavedPrompt(true);
   } else {
     // A failed save never continues: the edits are still in the map.
     current.error = sessionSaveError.value || sessionSaveNotice.value;
@@ -1605,6 +1668,8 @@ async function onUnsavedPromptSave(): Promise<void> {
 
 function warnBeforeUnload(event: BeforeUnloadEvent): void {
   if (!hasUnsavedSessionChanges()) return;
+  // Tauri owns its close confirmation in the native window event.
+  if (desktopCloseApproved || desktopWindow.__TAURI__ || (desktopWindow.hictDesktop && !uiSettingsStore.confirmDesktopClose)) return;
   const applied = networkManager.requestManager.history.applied;
   if (
     applied &&
@@ -1673,25 +1738,15 @@ async function onSaveSession(): Promise<boolean> {
     );
     const captured = networkManager.requestManager.history.applied;
     const savedState = captured
-      ? { session: captured.session, currentId: captured.currentId }
+      ? { session: captured.session, currentId: captured.currentId, position: captured.position }
       : null;
     const savedSnapshotRevision = manager.figureSnapshots.revision;
-    const clientState = {
-      figureSnapshots: manager.figureSnapshots.documents(),
-      sourceNormalizationWeights: Object.fromEntries(
+    const clientState = { ...captureSessionClientSettings(manager, Object.fromEntries(
         normalizationSources.flatMap((source, index) => {
           const status = normalization[index];
           return status ? [[source, status.mode]] : [];
         })
-      ),
-      workspace: JSON.parse(
-        JSON.stringify(captureWorkspace(manager))
-      ) as Record<string, unknown>,
-      savedLocations: JSON.parse(JSON.stringify(sessionStore.savedLocations)),
-      savedVisualizationPresets: JSON.parse(
-        JSON.stringify(sessionStore.savedVisualizationPresets)
-      ),
-    };
+      )), figureSnapshots: manager.figureSnapshots.documents() };
     const snapshot = await networkManager.requestManager.getSessionSnapshot(
       true,
       true,
@@ -1724,6 +1779,10 @@ async function onSaveSession(): Promise<boolean> {
     }
     networkManager.requestManager.markAssemblySaved(savedState);
     manager.figureSnapshots.markSaved(savedSnapshotRevision);
+    if (captured) {
+      await networkManager.requestManager.acknowledgeSessionSave(captured, !manager.figureSnapshots.dirty)
+        .catch((error) => console.warn("Could not acknowledge the saved session", error));
+    }
     const newerEdits = hasUnsavedSessionChanges();
     sessionSaveNotice.value = newerEdits
       ? "The session was saved, but newer edits remain unsaved. Save again before continuing."
@@ -2255,6 +2314,7 @@ onMounted(() => {
         console.warn("Cannot read desktop recovery status", error)
       );
   }
+  desktopWindow.hictConfirmDesktopClose = confirmDesktopWindowClose;
   window.addEventListener("beforeunload", warnBeforeUnload);
   window.addEventListener("hict:layers-assembly-changed", onAssemblyLayerChanged);
   window.addEventListener("keydown", handleGlobalEscape, true);
@@ -2262,10 +2322,12 @@ onMounted(() => {
   workspaceTimer = window.setInterval(() => {
     void mapManager.value?.viewAndLayersManager.pollRegisteredLayerUpdates();
     void persistWorkspace();
+    void persistSessionClientState();
   }, 1000);
 });
 
 onUnmounted(() => {
+  delete desktopWindow.hictConfirmDesktopClose;
   if (workspaceTimer !== undefined) window.clearInterval(workspaceTimer);
   window.removeEventListener("beforeunload", warnBeforeUnload);
   window.removeEventListener("hict:layers-assembly-changed", onAssemblyLayerChanged);

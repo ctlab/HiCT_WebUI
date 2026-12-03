@@ -1,6 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use std::sync::Arc;
+use std::sync::{atomic::{AtomicU8, Ordering}, Arc};
 
 #[cfg(all(test, target_os = "linux"))]
 mod dependency_regressions {
@@ -33,6 +33,67 @@ mod export_stream;
 use export_stream::ExportStreams;
 
 const DEFAULT_HICT_URL: &str = "http://127.0.0.1:8080/";
+const CLOSE_IDLE: u8 = 0;
+const CLOSE_AWAITING_PAGE: u8 = 1;
+const CLOSE_PROMPT_OPEN: u8 = 2;
+const CLOSE_APPROVED: u8 = 3;
+
+#[derive(Default)]
+struct WindowCloseState(AtomicU8);
+
+#[tauri::command]
+fn acknowledge_close_request(state: tauri::State<'_, WindowCloseState>) -> bool {
+    state.0.compare_exchange(CLOSE_AWAITING_PAGE, CLOSE_PROMPT_OPEN, Ordering::SeqCst, Ordering::SeqCst).is_ok()
+}
+
+#[tauri::command]
+fn finish_close_request(
+    window: tauri::WebviewWindow,
+    state: tauri::State<'_, WindowCloseState>,
+    proceed: bool,
+) -> Result<(), String> {
+    let next = if proceed { CLOSE_APPROVED } else { CLOSE_IDLE };
+    if state.0.compare_exchange(CLOSE_PROMPT_OPEN, next, Ordering::SeqCst, Ordering::SeqCst).is_ok() && proceed {
+        window.close().map_err(|error| error.to_string())?;
+    }
+    Ok(())
+}
+
+fn request_desktop_close(window: tauri::WebviewWindow) {
+    use tauri::Manager;
+    let state = window.state::<WindowCloseState>();
+    if state.0.compare_exchange(CLOSE_IDLE, CLOSE_AWAITING_PAGE, Ordering::SeqCst, Ordering::SeqCst).is_err() {
+        return;
+    }
+    let sent = window.eval(r#"
+        (async () => {
+          const confirm = window.hictConfirmDesktopClose;
+          const invoke = window.__TAURI__?.core?.invoke;
+          if (!confirm || !invoke || !await invoke('acknowledge_close_request')) return;
+          let proceed = false;
+          try { proceed = await confirm(); }
+          finally { await invoke('finish_close_request', { proceed }); }
+        })();
+    "#).is_ok();
+    tauri::async_runtime::spawn(async move {
+        if sent { tokio::time::sleep(std::time::Duration::from_millis(350)).await; }
+        let state = window.state::<WindowCloseState>();
+        if !acknowledge_close_request(state) { return; }
+        if window.url().is_ok_and(|url| url.as_str() == "about:blank") {
+            let _ = finish_close_request(window.clone(), window.state::<WindowCloseState>(), true);
+            return;
+        }
+        let answer = rfd::AsyncMessageDialog::new()
+            .set_parent(&window)
+            .set_title("Close this HiCT window?")
+            .set_description("Your edits stay in the running HiCT session. To keep them for sure, save a session.")
+            .set_buttons(rfd::MessageButtons::OkCancelCustom("Close window".into(), "Cancel".into()))
+            .show().await;
+        let proceed = answer == rfd::MessageDialogResult::Ok
+            || answer == rfd::MessageDialogResult::Custom("Close window".into());
+        let _ = finish_close_request(window.clone(), window.state::<WindowCloseState>(), proceed);
+    });
+}
 
 #[cfg(unix)]
 fn install_shutdown_signals(app: &tauri::AppHandle) -> std::io::Result<()> {
@@ -67,16 +128,8 @@ fn finish_browser_reset(window: &tauri::WebviewWindow, url: Url) {
 }
 
 #[tauri::command]
-async fn quit_app(
-    app: tauri::AppHandle,
-    streams: tauri::State<'_, Arc<ExportStreams>>,
-) -> Result<(), String> {
-    let state = streams.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || state.shutdown())
-        .await
-        .map_err(|error| format!("Failed to stop active exports: {error}"))?;
-    app.exit(0);
-    Ok(())
+fn quit_app(window: tauri::WebviewWindow) -> Result<(), String> {
+    window.close().map_err(|error| error.to_string())
 }
 
 #[tauri::command]
@@ -463,13 +516,22 @@ fn main() {
 
     tauri::Builder::default()
         .manage(Arc::new(ExportStreams::default()))
+        .manage(WindowCloseState::default())
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![quit_app, save_export, begin_export_stream, write_export_chunk, finish_export_stream, abort_export_stream, download_export_request])
+        .invoke_handler(tauri::generate_handler![quit_app, acknowledge_close_request, finish_close_request, save_export, begin_export_stream, write_export_chunk, finish_export_stream, abort_export_stream, download_export_request])
         .on_window_event(|window, event| {
             use tauri::Manager;
             let state = window.state::<Arc<ExportStreams>>().inner().clone();
             let owner = window.label().to_owned();
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                let close = window.state::<WindowCloseState>();
+                if close.0.load(Ordering::SeqCst) != CLOSE_APPROVED {
+                    if let Some(target) = window.get_webview_window(&owner) {
+                        api.prevent_close();
+                        request_desktop_close(target);
+                    }
+                    return;
+                }
                 if !state.window_closed(&owner) {
                     // Do not let the last window exit before temporary files
                     // are closed and removed. The second close is authorized.
@@ -481,6 +543,8 @@ fn main() {
                             Err(error) => eprintln!("HiCT export cleanup before closing failed: {error}"),
                         }
                     });
+                } else {
+                    close.0.store(CLOSE_IDLE, Ordering::SeqCst);
                 }
             } else if matches!(event, tauri::WindowEvent::Destroyed) {
                 let _ = tauri::async_runtime::spawn_blocking(move || state.abort_window(&owner));

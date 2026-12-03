@@ -8,6 +8,8 @@
   },
   "permissions": [
     "allow-quit-app",
+    "allow-acknowledge-close-request",
+    "allow-finish-close-request",
     "allow-save-export",
     "allow-begin-export-stream",
     "allow-write-export-chunk",

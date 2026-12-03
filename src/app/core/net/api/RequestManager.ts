@@ -663,7 +663,7 @@ class RequestManager {
   });
 
   /** Journal state of the last open, restore or completed save. Null while unknown, for example after Attach. */
-  private assemblySavedMark: { session: string; currentId: number } | null =
+  private assemblySavedMark: { session: string; currentId: number; position?: number } | null =
     null;
 
   /**
@@ -671,11 +671,11 @@ class RequestManager {
    * state captured at the moment of a save rather than after later awaits.
    */
   public markAssemblySaved(
-    state: Pick<HistorySummary, "session" | "currentId"> | null = this.history
+    state: (Pick<HistorySummary, "session" | "currentId"> & Partial<Pick<HistorySummary, "position">>) | null = this.history
       .summary
   ): void {
     this.assemblySavedMark = state
-      ? { session: state.session, currentId: state.currentId }
+      ? { session: state.session, currentId: state.currentId, position: state.position }
       : null;
   }
 
@@ -688,6 +688,13 @@ class RequestManager {
     return (
       mark.session !== summary.session || mark.currentId !== summary.currentId
     );
+  }
+
+  public getUnsavedAssemblyEditCount(): number {
+    if (!this.hasUnsavedAssemblyEdits()) return 0;
+    const summary = this.history.summary;
+    const saved = this.assemblySavedMark;
+    return Math.max(1, Math.abs((summary?.position ?? 0) - (saved?.session === summary?.session ? saved?.position ?? 0 : 0)));
   }
 
   public async getAssemblyHistory(offset?: number): Promise<HistoryPage> {
@@ -1359,6 +1366,25 @@ class RequestManager {
     // A delayed save from the previous map must not replace an Open/Attach token.
     if (this.workspaceVersion === expectedVersion)
       this.workspaceVersion = response.data.workspaceVersion;
+  }
+
+  public async storeSessionClientState(
+    version: Pick<HistorySummary, "session" | "revision">,
+    state: Record<string, unknown>,
+    unsavedFigures: boolean
+  ): Promise<void> {
+    const host = this.networkManager.host.replace(/\/+$/, "");
+    await axios.post(`${host}/session/client-state`, {
+      session: version.session, revision: version.revision, state, unsavedFigures,
+    });
+  }
+
+  public async acknowledgeSessionSave(
+    version: Pick<HistorySummary, "session" | "revision">,
+    figuresSaved: boolean
+  ): Promise<void> {
+    const host = this.networkManager.host.replace(/\/+$/, "");
+    await axios.post(`${host}/session/saved`, { session: version.session, revision: version.revision, figuresSaved });
   }
 
   public async listFiles(): Promise<string[]> {

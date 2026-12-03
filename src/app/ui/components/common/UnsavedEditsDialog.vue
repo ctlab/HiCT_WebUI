@@ -37,15 +37,22 @@
         <div class="modal-content">
           <div class="modal-header">
             <h5 id="unsaved-edits-title" class="modal-title">
-              {{
+              <template v-if="closeWindow">
+                <i class="bi bi-window-x text-primary me-1" aria-hidden="true"></i>Close this HiCT window?
+              </template>
+              <template v-else>{{
                 assemblyChanges !== false
                   ? "Unsaved assembly edits"
                   : "Unsaved figure snapshots"
-              }}
+              }}</template>
             </h5>
           </div>
           <div id="unsaved-edits-body" class="modal-body">
-            <p class="mb-2">
+            <template v-if="closeWindow">
+              <p class="mb-2">Your {{ closeWindow === 1 ? 'edit stays' : `${closeWindow} edits stay` }} in the running HiCT session. Reopen HiCT from the Launcher and it continues where you left off.</p>
+              <p class="mb-0">To keep {{ closeWindow === 1 ? 'it' : 'them' }} for sure, save a session.</p>
+            </template>
+            <template v-else><p class="mb-2">
               {{
                 assemblyChanges !== false
                   ? "You changed the assembly since it was opened or last saved."
@@ -57,11 +64,23 @@
               Saving a session keeps the edited assembly, tracks, scopes and
               processing graph and figure snapshots. Undo history is not saved.
             </p>
+            </template>
             <p v-if="error" class="text-danger small mt-2 mb-0" role="alert">
               {{ error }}
             </p>
           </div>
-          <div class="modal-footer">
+          <div v-if="closeWindow" class="modal-footer">
+            <label class="me-auto">
+              <input type="checkbox" class="form-check-input" :disabled="busy" :checked="skipNext"
+                @change="emit('update:skipNext', ($event.target as HTMLInputElement).checked)" />
+              Don't ask again
+            </label>
+            <button ref="saveButton" type="button" class="btn btn-outline-secondary" :disabled="busy"
+              @click="emit('save')">{{ busy ? 'Saving…' : 'Save session…' }}</button>
+            <button type="button" class="btn btn-outline-secondary" :disabled="busy" @click="emit('cancel')">Cancel</button>
+            <button type="button" class="btn btn-primary" :disabled="busy" @click="emit('discard')">Close window</button>
+          </div>
+          <div v-else class="modal-footer">
             <button
               ref="saveButton"
               type="button"
@@ -106,6 +125,8 @@ defineProps<{
   /** Completes the sentence "If you …", for example "close this map". */
   action: string;
   assemblyChanges?: boolean;
+  closeWindow?: number;
+  skipNext?: boolean;
   busy: boolean;
   error: string;
 }>();
@@ -114,6 +135,7 @@ const emit = defineEmits<{
   (e: "save"): void;
   (e: "discard"): void;
   (e: "cancel"): void;
+  (e: "update:skipNext", value: boolean): void;
 }>();
 
 const dialog = ref<HTMLElement | null>(null);
@@ -122,7 +144,7 @@ let opener: HTMLElement | null = null;
 
 function focusable(): HTMLElement[] {
   return Array.from(
-    dialog.value?.querySelectorAll<HTMLElement>("button:not([disabled])") ?? []
+    dialog.value?.querySelectorAll<HTMLElement>("button:not([disabled]), input:not([disabled])") ?? []
   );
 }
 

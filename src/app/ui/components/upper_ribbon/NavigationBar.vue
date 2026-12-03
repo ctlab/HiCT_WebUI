@@ -435,6 +435,15 @@
                   Show zoom controls
                 </button>
               </li>
+              <li v-if="canQuit">
+                <button class="dropdown-item" type="button" role="menuitemcheckbox"
+                  :aria-checked="uiSettingsStore.confirmDesktopClose"
+                  @click="uiSettingsStore.confirmDesktopClose = !uiSettingsStore.confirmDesktopClose">
+                  <i class="bi me-1" aria-hidden="true"
+                    :class="uiSettingsStore.confirmDesktopClose ? 'bi-check-square' : 'bi-square'"></i>
+                  Confirm before closing a window with unsaved edits
+                </button>
+              </li>
               <li><hr class="dropdown-divider" /></li>
               <li>
                 <button
