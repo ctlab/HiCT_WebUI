@@ -763,11 +763,11 @@ class VisualizationManager {
     }, committed ? () => this.acknowledgeVisualizationDraft(context, revision) : undefined);
   }
 
-  public fetchVisualizationOptions(): Promise<VisualizationOptions> {
+  public fetchVisualizationOptions(signal?: AbortSignal): Promise<VisualizationOptions> {
     const context = this.captureVisualizationContext();
     if (context.source === "SECONDARY")
       return this.trackOptionRequest(
-        this.loadVisualizationOptionsForSource(context.source, context.targetId)
+        this.loadVisualizationOptionsForSource(context.source, context.targetId, signal)
       );
     const loadGeneration = ++this.visualizationOptionsLoadGeneration;
     if (this.mapManager.isDisposed) {
@@ -776,7 +776,7 @@ class VisualizationManager {
       );
     }
     const request = this.mapManager.networkManager.requestManager
-      .getVisualizationOptions(new GetVisualizationOptionsRequest({}))
+      .getVisualizationOptions(new GetVisualizationOptionsRequest({}), undefined, signal)
       .then((options) => {
         if (
           !this.mapManager.isDisposed &&
@@ -799,7 +799,8 @@ class VisualizationManager {
 
   public async loadVisualizationOptionsForSource(
     source?: SourceName,
-    targetId?: string | null
+    targetId?: string | null,
+    signal?: AbortSignal
   ): Promise<VisualizationOptions> {
     const captured = this.captureVisualizationContext(source, targetId);
     const generation = ++this.visualizationOptionsLoadGeneration;
@@ -807,7 +808,7 @@ class VisualizationManager {
       return this.visualizationOptionsStore.asVisualizationOptions();
     const primary =
       await this.mapManager.networkManager.requestManager.getVisualizationOptions(
-        new GetVisualizationOptionsRequest({})
+        new GetVisualizationOptionsRequest({}), undefined, signal
       );
     if (
       this.mapManager.isDisposed ||
@@ -830,7 +831,7 @@ class VisualizationManager {
       source &&
       !(source === "PRIMARY" && primary.signalDisplayMode !== "OBSERVED")
     ) {
-      const config = await this.getActiveRenderPipelineConfig();
+      const config = await this.getActiveRenderPipelineConfig(signal);
       if (
         this.mapManager.isDisposed ||
         generation !== this.visualizationOptionsLoadGeneration
@@ -995,13 +996,21 @@ class VisualizationManager {
     });
   }
 
-  private async getActiveRenderPipelineConfig(): Promise<Record<
+  private async getActiveRenderPipelineConfig(signal?: AbortSignal): Promise<Record<
     string,
     unknown
   > | null> {
     const config =
-      await this.mapManager.networkManager.requestManager.getRenderPipelineConfig();
+      await this.mapManager.networkManager.requestManager.getRenderPipelineConfig(false, signal);
     return isRecord(config) && Boolean(config.enabled ?? false) ? config : null;
+  }
+
+  public async refreshSharedLegacyStyle(signal: AbortSignal): Promise<void> {
+    await this.getActiveRenderPipelineConfig(signal);
+    if (this.mapManager.isDisposed || signal.aborted) return;
+    await this.fetchVisualizationOptions(signal);
+    if (!this.mapManager.isDisposed && !signal.aborted)
+      window.dispatchEvent(new CustomEvent("hict:render-pipeline-changed"));
   }
 
   private updateRenderPipelineSource(

@@ -2026,11 +2026,11 @@ class RequestManager {
       .then((json) => this.parseNativeProcessingStatus(json));
   }
 
-  public async getRenderPipelineConfig(layers = false): Promise<Record<string, unknown>> {
+  public async getRenderPipelineConfig(layers = false, signal?: AbortSignal): Promise<Record<string, unknown>> {
     const revision = this.renderPipelineRevision;
     const session = this.workspaceVersion?.session;
     const request = layers ? new GetLayerRenderPipelineRequest() : new GetRenderPipelineRequest();
-    const response = await this.sendRequest(request);
+    const response = await this.sendRequest(request, { signal });
     const config = response.data as Record<string, unknown>;
     if (
       !layers && revision === this.renderPipelineRevision &&
@@ -2720,12 +2720,12 @@ class RequestManager {
     ).toEntity();
   }
 
-  public async manageSources(command: SourceCommand): Promise<{
+  public async manageSources(command: SourceCommand, signal?: AbortSignal): Promise<{
     sources?: SourceLayerResponse[];
     assemblyInfo?: AssemblyInfo;
     source?: SourceLayerResponse;
   }> {
-    const { data } = await this.sendRequest(new SourceRequest(command));
+    const { data } = await this.sendRequest(new SourceRequest(command), { signal });
     if (Array.isArray(data.sources)) {
       return {
         sources: data.sources.map((source: SourceLayerResponse) => ({
@@ -2740,9 +2740,10 @@ class RequestManager {
 
   public async getVisualizationOptions(
     request: GetVisualizationOptionsRequest,
-    source?: string
+    source?: string,
+    signal?: AbortSignal
   ): Promise<VisualizationOptions> {
-    return this.sendRequest(request, { params: { source } })
+    return this.sendRequest(request, { params: { source }, signal })
       .then((response) => response.data)
       .then((json) => new VisualizationOptionsDTO(json).toEntity());
   }

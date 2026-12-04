@@ -287,7 +287,17 @@
       @ready="openFastaOnly"
     />
     <div
-      v-if="workspaceConflict"
+      v-if="workspaceConnectionNotice"
+      class="alert alert-warning workspace-conflict workspace-connection"
+      role="alert"
+    >
+      <span>{{ workspaceConnectionNotice }}</span>
+      <button type="button" class="btn btn-sm btn-outline-dark" @click="onAttached()">
+        Reload workspace
+      </button>
+    </div>
+    <div
+      v-else-if="workspaceConflict"
       class="alert alert-warning workspace-conflict"
       role="alert"
     >
@@ -772,6 +782,14 @@ let workspaceTimer: number | undefined;
 let workspaceSaveInFlight = false;
 let workspaceRestoring = false;
 const workspaceConflict = ref(false);
+const workspaceConnectionNotice = computed(() => {
+  const status = mapManager.value?.viewAndLayersManager.workspaceConnection.status;
+  if (status === "offline")
+    return "Connection to HiCT was lost. Reload the workspace to see current colours.";
+  if (status === "replaced")
+    return "The open workspace changed in another window. Reload to see the current map and colours.";
+  return "";
+});
 let lastWorkspaceSnapshot = "";
 let lastSessionClientState = "";
 let pendingClientFingerprint = "";
@@ -792,7 +810,8 @@ async function persistSessionClientState(): Promise<void> {
   const manager = mapManager.value;
   const requests = networkManager.requestManager;
   const version = requests.history.applied;
-  if (!manager || !version || sessionClientStateInFlight || workspaceRestoring || manager.isExporting) return;
+  if (!manager || !version || sessionClientStateInFlight || workspaceRestoring ||
+      workspaceConnectionNotice.value || manager.isExporting) return;
   const view = manager.getView();
   if (view.getAnimating() || view.getInteracting()) return;
   const sources: NormalizationSource[] = sessionStore.secondaryMapFilename ? ["PRIMARY", "SECONDARY"] : ["PRIMARY"];
@@ -833,6 +852,7 @@ async function persistWorkspace(): Promise<void> {
     !manager ||
     manager.isExporting ||
     workspaceRestoring ||
+    workspaceConnectionNotice.value ||
     workspaceConflict.value ||
     openProgressVisible.value ||
     workspaceSaveInFlight
@@ -2528,6 +2548,10 @@ async function onOpenSession(file: File, autosave?: SessionAutosaveEntry): Promi
   }
 }
 
+function resumeWorkspaceSync(): void {
+  if (!document.hidden) void mapManager.value?.viewAndLayersManager.pollRegisteredLayerUpdates("resume");
+}
+
 watch(
   () => tileSize.value,
   (newTileSize, oldTileSize) => {
@@ -2581,6 +2605,9 @@ onMounted(() => {
   window.addEventListener("beforeunload", warnBeforeUnload);
   window.addEventListener("hict:layers-assembly-changed", onAssemblyLayerChanged);
   window.addEventListener("keydown", handleGlobalEscape, true);
+  window.addEventListener("focus", resumeWorkspaceSync);
+  window.addEventListener("online", resumeWorkspaceSync);
+  document.addEventListener("visibilitychange", resumeWorkspaceSync);
   syncUiChromePalette();
   void refreshAutosaveStatus();
   workspaceTimer = window.setInterval(() => {
@@ -2601,6 +2628,9 @@ onUnmounted(() => {
   window.removeEventListener("beforeunload", warnBeforeUnload);
   window.removeEventListener("hict:layers-assembly-changed", onAssemblyLayerChanged);
   window.removeEventListener("keydown", handleGlobalEscape, true);
+  window.removeEventListener("focus", resumeWorkspaceSync);
+  window.removeEventListener("online", resumeWorkspaceSync);
+  document.removeEventListener("visibilitychange", resumeWorkspaceSync);
   stopOpenProgress();
 });
 
@@ -2780,6 +2810,12 @@ function onFileSelected(newFilename: string, converted = false) {
   padding: 0.5rem 1rem;
   border-radius: 0;
   font-size: 14px;
+}
+.workspace-connection {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
 }
 .desktop-recovery {
   flex-shrink: 0;

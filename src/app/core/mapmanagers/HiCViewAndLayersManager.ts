@@ -2603,54 +2603,94 @@ class HiCViewAndLayersManager {
     return applied;
   }
 
-  private pollingLayerUpdates = false;
+  public readonly workspaceConnection = shallowReactive({
+    status: "connected" as "connected" | "offline" | "replaced",
+  });
+  private layerPoll?: AbortController;
+  private lastLayerPollAt = 0;
+  private failedLayerPolls = 0;
 
-  public async pollRegisteredLayerUpdates(reason: "timer" | "assembly" = "timer"): Promise<void> {
-    if (this.pollingLayerUpdates || this.mapManager.isDisposed || !this.layerStack) return;
+  public async pollRegisteredLayerUpdates(reason: "timer" | "assembly" | "resume" = "timer"): Promise<void> {
+    if (this.layerPoll || this.mapManager.isDisposed || !this.layerStack ||
+        this.workspaceConnection.status === "replaced") return;
     const store = useLayersStore();
-    const hasGenerationMetadata = store.layers.some(layer => layer.generation !== undefined);
-    const canPollStyles = reason === "timer" && store.usesRegisteredRenderer && !this.layerStyleWrites.size;
-    if (!hasGenerationMetadata && !canPollStyles) return;
-    this.pollingLayerUpdates = true;
+    if (!store.layers.length) return;
+    const now = Date.now();
+    if (reason === "timer" && (document.hidden || now - this.lastLayerPollAt < 3000)) return;
+    if (reason === "assembly" && !store.layers.some(layer => layer.generation !== undefined)) return;
+    const poll = new AbortController();
+    this.layerPoll = poll;
+    this.lastLayerPollAt = now;
+    const deadline = window.setTimeout(() => poll.abort(), 4000);
     try {
-      await this.refreshRegisteredLayers(true);
+      await this.refreshRegisteredLayers(poll.signal);
     } finally {
-      this.pollingLayerUpdates = false;
+      window.clearTimeout(deadline);
+      this.layerPoll = undefined;
     }
   }
 
-  public async refreshRegisteredLayers(poll = false): Promise<void> {
+  public async refreshRegisteredLayers(poll?: AbortSignal): Promise<void> {
     const revision = ++this.layerRequestRevision;
     const manager = this.mapManager.networkManager.requestManager;
     try {
-      const result = await manager.manageSources({ path: "/sources/list" });
+      const result = await manager.manageSources({ path: "/sources/list" }, poll);
       if (revision !== this.layerRequestRevision || !this.layerStack || !result.sources) return;
       const store = useLayersStore();
       if (poll) {
+        if (manager.history.applied?.session &&
+            manager.history.applied.session !== manager.history.summary?.session) {
+          this.workspaceConnection.status = "replaced";
+          return;
+        }
         // Assembly edits can change the Regenerate scope with no style revision.
         store.setGenerationMetadata(result.sources);
-        if (!store.usesRegisteredRenderer || this.layerStyleWrites.size) return;
-        const previous = new Map(store.layers.map(layer => [layer.id, layer]));
-        const changed = result.sources.filter(layer => {
-          const before = previous.get(layer.id);
-          return before && layer.contentVersion === before.contentVersion
-            && layer.visualizationVersion !== before.visualizationVersion;
-        });
-        if (!changed.length) return;
-        const styles = await Promise.all(changed.filter(layer => store.visualization[layer.id]).map(async layer => [
-          layer.id, await manager.getVisualizationOptions(new GetVisualizationOptionsRequest({}), layer.id),
-        ] as const));
-        if (revision !== this.layerRequestRevision || !this.layerStack || this.layerStyleWrites.size) return;
-        for (const [id, options] of styles) store.setVisualization(id, options);
-        store.setStyleRevisions(changed);
+        if (!this.layerStyleWrites.size && !this.mapManager.isExporting) {
+          const previous = new Map(store.layers.map(layer => [layer.id, layer]));
+          const changed = result.sources.filter(layer => {
+            const before = previous.get(layer.id);
+            return before && layer.path === before.path &&
+              layer.visualizationVersion !== before.visualizationVersion;
+          });
+          if (changed.length) {
+            if (manager.history.applied?.revision !== manager.history.summary?.revision) {
+              this.workspaceConnection.status = "replaced";
+              return;
+            }
+            const registered = store.usesRegisteredRenderer;
+            const styles = registered
+              ? await Promise.all(changed.filter(layer => store.visualization[layer.id]).map(async layer => [
+                  layer.id, await manager.getVisualizationOptions(new GetVisualizationOptionsRequest({}), layer.id, poll),
+                ] as const))
+              : [];
+            if (!registered) await this.mapManager.visualizationManager.refreshSharedLegacyStyle(poll);
+            if (revision !== this.layerRequestRevision || !this.layerStack || this.layerStyleWrites.size) return;
+            for (const [id, options] of styles) store.setVisualization(id, options);
+            store.setStyleRevisions(changed);
+            if (!registered) {
+              this.reloadLegacyStyle("PRIMARY");
+              this.reloadLegacyStyle("SECONDARY");
+            }
+          }
+        }
+        this.failedLayerPolls = 0;
+        this.workspaceConnection.status = "connected";
         return;
       }
       store.setSources(result.sources);
     } catch (error) {
       if (revision === this.layerRequestRevision && this.layerStack) {
-        // Older servers expose only the primary and secondary file slots.
         const status = (error as { response?: { status?: number } }).response?.status;
-        if (status !== 404 && status !== 409) console.warn("Could not refresh map layers", error);
+        if (poll) {
+          if (status === 404 || status === 409) {
+            this.workspaceConnection.status = "replaced";
+          } else if (++this.failedLayerPolls >= 2) {
+            this.workspaceConnection.status = "offline";
+          }
+        } else if (status !== 404 && status !== 409) {
+          // Older servers expose only the primary and secondary file slots.
+          console.warn("Could not refresh map layers", error);
+        }
       }
     }
   }
@@ -3254,6 +3294,7 @@ class HiCViewAndLayersManager {
 
   public dispose(): void {
     ++this.layerRequestRevision;
+    this.layerPoll?.abort();
     this.stopLayerStackWatch?.();
     this.stopLayerStackWatch = undefined;
     if (this.layerStack) {
