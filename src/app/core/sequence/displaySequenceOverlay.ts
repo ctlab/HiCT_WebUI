@@ -27,9 +27,8 @@ export async function displaySequenceOverlay(
       : undefined;
     if (layer) {
       const half = mode === "overlay" ? "FULL" : mode === "above" ? "UPPER" : "LOWER";
-      await api.manageSources({ path: "/sources/update", options: { id: layer.id, half } });
-      layers.update(layer.id, { half, visible: true, opacity: mode === "overlay" ? 0.65 : 1 });
-      await manager.viewAndLayersManager.refreshRegisteredLayers();
+      await manager.viewAndLayersManager.setLayerHalf(layer.id, half);
+      layers.update(layer.id, { visible: true, opacity: mode === "overlay" ? 0.65 : 1 });
       return;
     }
   }

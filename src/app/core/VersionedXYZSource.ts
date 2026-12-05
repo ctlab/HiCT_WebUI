@@ -290,6 +290,9 @@ class VersionedXYZContactMapSource extends XYZ {
           this.tileFailure.set(tile, "cancelled");
           this.failFigureTile(tile);
           tile.setState(TileState.EMPTY);
+          if (this.layerRequest && !this.figureTileContexts.has(tile)) {
+            this.layersManager.recoverCancelledLayerTiles(this.layerRequest.id, this);
+          }
           return;
         }
         if (metadata) activity.recordTiming(layerId, metadata, this.grid);

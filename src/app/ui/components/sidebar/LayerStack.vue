@@ -297,8 +297,7 @@ async function attach(path: string, previous?: DataLayer, index = Math.max(0, se
     if (previous) stack.update(source.id, previous);
     if (prior.length === 1 && source.kind === "HIC" && stack.assembly?.half === "FULL") {
       const id = stack.assembly.id;
-      await api.value.manageSources({ path: "/sources/update", options: { id, half: "UPPER" } });
-      stack.update(id, { half: "UPPER" });
+      await props.manager.viewAndLayersManager.setLayerHalf(id, "UPPER");
     }
     prior.splice(index, 0, source.id);
     stack.reorder(prior);
@@ -491,9 +490,13 @@ function cancelProperties() {
 }
 async function saveProperties(value: DataLayer, assembly: boolean) {
   try {
-    await api.value.manageSources({ path: "/sources/update", options: {
-      id: value.id, displayName: value.displayName, half: value.half,
-    }});
+    if (editor.value) stack.update(value.id, { half: editor.value.half });
+    await props.manager.viewAndLayersManager.setLayerHalf(value.id, value.half);
+    if (value.displayName !== editor.value?.displayName) {
+      await api.value.manageSources({ path: "/sources/update", options: {
+        id: value.id, displayName: value.displayName,
+      }});
+    }
     if (assembly && !value.assembly) {
       await api.value.manageSources({ path: "/sources/set_assembly", options: { id: value.id } });
       window.dispatchEvent(new Event("hict:layers-assembly-changed"));

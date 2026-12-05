@@ -7,6 +7,7 @@ import type VisualizationOptions from "@/app/core/visualization/VisualizationOpt
 export type LayerBlend = "normal" | "multiply" | "screen" | "darken" | "lighten";
 
 export interface DataLayer extends SourceLayerResponse {
+  serverHalf?: LayerHalf;
   visible: boolean;
   opacity: number;
   blend: LayerBlend;
@@ -14,7 +15,7 @@ export interface DataLayer extends SourceLayerResponse {
 
 export interface LayerLayout {
   selectedId: string | null;
-  layers: Array<Pick<DataLayer, "id" | "visible" | "half" | "opacity" | "blend">>;
+  layers: Array<Pick<DataLayer, "id" | "visible" | "half" | "serverHalf" | "opacity" | "blend">>;
 }
 
 interface LegacyLayerLayout {
@@ -71,7 +72,7 @@ export const useLayersStore = defineStore("layersStore", () => {
     if (id === null || layers.value.some((layer) => layer.id === id)) selectedId.value = id;
   }
 
-  function setSources(sources: SourceLayerResponse[]) {
+  function setSources(sources: SourceLayerResponse[], pendingHalf?: ReadonlyMap<string, unknown>) {
     firstNonAssemblyId.value = sources.find((layer) => !layer.assembly)?.id ?? null;
     const prior = new Map(layers.value.map((layer) => [layer.id, layer]));
     const current = new Map(sources.map((source) => [source.id, source]));
@@ -86,7 +87,8 @@ export const useLayersStore = defineStore("layersStore", () => {
         error: source.error ?? (!source.assembly && source.compatibility?.sharedReference === false
           ? "Different contigs than the assembly" : undefined),
         visible: previous?.visible ?? true,
-        half: previous?.half ?? source.half,
+        half: previous && (pendingHalf?.has(id) || previous.serverHalf === source.half) ? previous.half : source.half,
+        serverHalf: source.half,
         opacity: previous?.opacity ?? 1,
         blend: previous?.blend ?? "normal",
       };
@@ -120,6 +122,9 @@ export const useLayersStore = defineStore("layersStore", () => {
         contentVersion: source.contentVersion,
         visualizationVersion: source.visualizationVersion,
         pipelineMode: source.pipelineMode,
+        displayName: source.displayName,
+        half: layer.serverHalf === source.half ? layer.half : source.half,
+        serverHalf: source.half,
       } : layer;
     });
   }
@@ -159,8 +164,8 @@ export const useLayersStore = defineStore("layersStore", () => {
     if (!enabled.value) return undefined;
     return {
       selectedId: selectedId.value,
-      layers: layers.value.map(({ id, visible, half, opacity, blend }) => ({
-        id, visible, half, opacity, blend,
+      layers: layers.value.map(({ id, visible, half, serverHalf, opacity, blend }) => ({
+        id, visible, half, serverHalf, opacity, blend,
       })),
     };
   }
@@ -175,7 +180,7 @@ export const useLayersStore = defineStore("layersStore", () => {
         return {
           ...layer,
           visible: state.visible,
-          half: state.half,
+          half: state.serverHalf !== undefined && layer.serverHalf !== state.serverHalf ? layer.half : state.half,
           opacity: Math.min(1, Math.max(0, state.opacity)),
           blend: blendModes.includes(state.blend) ? state.blend : "normal",
         };

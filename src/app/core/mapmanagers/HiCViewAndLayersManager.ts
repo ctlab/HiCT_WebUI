@@ -53,7 +53,7 @@ import { asString, type Color } from "ol/color";
 import type { ColorLike } from "ol/colorlike";
 import { type Ref, ref, markRaw, shallowRef, shallowReactive, watch, type WatchStopHandle } from "vue";
 import { useLayersStore, type DataLayer } from "@/app/stores/layersStore";
-import { GetVisualizationOptionsRequest, SetVisualizationOptionsRequest } from "../net/api/request";
+import { GetVisualizationOptionsRequest, SetVisualizationOptionsRequest, type LayerHalf } from "../net/api/request";
 import type VisualizationOptions from "../visualization/VisualizationOptions";
 import { LayerStackRenderer } from "./LayerStackRenderer";
 import {
@@ -2580,6 +2580,66 @@ class HiCViewAndLayersManager {
   }
 
   private readonly layerStyleWrites = new Map<string, Promise<void>>();
+  private readonly pendingLayerHalves = markRaw(new Map<string, { confirmed: { half: LayerHalf } }>());
+  private readonly recoveredLayerTileVersions = new Map<string, number>();
+  private readonly cancelledLayerSources = markRaw(new Map<string, VersionedXYZContactMapSource>());
+  private cancelledLayerRefresh?: number;
+
+  public get hasPendingLayerHalfChanges(): boolean {
+    return this.pendingLayerHalves.size > 0;
+  }
+
+  public recoverCancelledLayerTiles(id: string, source: VersionedXYZContactMapSource): void {
+    if (this.layerStack?.layerFor(id)?.getSource() !== source) return;
+    const version = useLayersStore().layers.find(layer => layer.id === id)?.version;
+    if (version === undefined || this.recoveredLayerTileVersions.get(id) === version) return;
+    this.recoveredLayerTileVersions.set(id, version);
+    this.cancelledLayerSources.set(id, source);
+    if (this.cancelledLayerRefresh === undefined) {
+      this.cancelledLayerRefresh = window.setTimeout(async () => {
+        const cancelled = Array.from(this.cancelledLayerSources);
+        this.cancelledLayerSources.clear();
+        this.cancelledLayerRefresh = undefined;
+        await this.refreshRegisteredLayers();
+        for (const [layerId, oldSource] of cancelled) {
+          const current = this.layerStack?.layerFor(layerId);
+          const currentVersion = useLayersStore().layers.find(layer => layer.id === layerId)?.version;
+          if (current?.getVisible() && current.getSource() === oldSource && currentVersion !== undefined &&
+              currentVersion === this.recoveredLayerTileVersions.get(layerId)) {
+            // A queue generation can also cancel tiles without changing the server version.
+            oldSource.reloadWithVersion(currentVersion, true);
+          }
+        }
+      }, 40);
+    }
+  }
+
+  public async setLayerHalf(id: string, half: LayerHalf): Promise<void> {
+    const store = useLayersStore();
+    const layer = store.layers.find(candidate => candidate.id === id);
+    if (!layer) return;
+    const intent = { confirmed: this.pendingLayerHalves.get(id)?.confirmed ?? { half: layer.half } };
+    this.pendingLayerHalves.set(id, intent);
+    store.update(id, { half });
+    return this.writeLayerStyle(id, async () => {
+      // An older queued request cannot replace the newest optimistic choice.
+      if (this.pendingLayerHalves.get(id) !== intent) return;
+      try {
+        await this.mapManager.networkManager.requestManager.manageSources({
+          path: "/sources/update", options: { id, half },
+        });
+        intent.confirmed.half = half;
+        await this.refreshRegisteredLayers();
+      } catch (error) {
+        if (this.pendingLayerHalves.get(id) === intent) {
+          store.update(id, { half: intent.confirmed.half });
+          throw error;
+        }
+      } finally {
+        if (this.pendingLayerHalves.get(id) === intent) this.pendingLayerHalves.delete(id);
+      }
+    });
+  }
 
   public async writeLayerStyle<T>(id: string, change: () => Promise<T>): Promise<T> {
     const write = (this.layerStyleWrites.get(id) ?? Promise.resolve()).then(change);
@@ -2678,7 +2738,7 @@ class HiCViewAndLayersManager {
         this.workspaceConnection.status = "connected";
         return;
       }
-      store.setSources(result.sources);
+      store.setSources(result.sources, this.pendingLayerHalves);
     } catch (error) {
       if (revision === this.layerRequestRevision && this.layerStack) {
         const status = (error as { response?: { status?: number } }).response?.status;
@@ -3294,6 +3354,7 @@ class HiCViewAndLayersManager {
   }
 
   public dispose(): void {
+    window.clearTimeout(this.cancelledLayerRefresh);
     ++this.layerRequestRevision;
     this.layerPoll?.abort();
     this.stopLayerStackWatch?.();

@@ -594,13 +594,9 @@ function opacityKey(event: KeyboardEvent) {
 }
 function blend(event: Event) { stack.update(props.layer.id, { blend: (event.target as HTMLSelectElement).value as LayerBlend }); }
 async function placement(half: LayerHalf) {
-  const previous = props.layer.half;
-  const id = props.layer.id;
-  stack.update(id, { half });
   try {
-    await props.manager.networkManager.requestManager.manageSources({ path: "/sources/update", options: { id, half } });
+    await props.manager.viewAndLayersManager.setLayerHalf(props.layer.id, half);
   } catch (error) {
-    stack.update(id, { half: previous });
     reportFailure("Change layer placement", error);
   }
 }

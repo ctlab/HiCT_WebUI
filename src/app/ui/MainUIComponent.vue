@@ -842,7 +842,13 @@ async function persistSessionClientState(): Promise<void> {
 function workspaceAutosaveFingerprint(state: WorkspaceState): string {
   // Opening another layer's controls is local to this window. Save the
   // selected layer alongside real view changes or an explicit session save.
-  const layerLayout = state.layerLayout && { layers: state.layerLayout.layers };
+  // Shown is saved by the source update. A peer applying it should not
+  // race another window's workspace autosave. Preserve local-only placement.
+  const layerLayout = state.layerLayout && {
+    layers: state.layerLayout.layers.map(({ id, visible, half, serverHalf, opacity, blend }) => ({
+      id, visible, opacity, blend, half: half === serverHalf ? undefined : half,
+    })),
+  };
   return JSON.stringify({ ...state, layerLayout });
 }
 
@@ -851,6 +857,7 @@ async function persistWorkspace(): Promise<void> {
   if (
     !manager ||
     manager.isExporting ||
+    manager.viewAndLayersManager.hasPendingLayerHalfChanges ||
     workspaceRestoring ||
     workspaceConnectionNotice.value ||
     workspaceConflict.value ||

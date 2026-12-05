@@ -414,6 +414,8 @@ function envelope(session: RecordValue): void {
         ids.add(id);
         if (typeof layer.visible !== "boolean") invalid(`${rowPath}.visible`, "expected a boolean");
         choice(layer.half, `${rowPath}.half`, ["FULL", "UPPER", "LOWER"]);
+        if ("serverHalf" in layer)
+          choice(layer.serverHalf, `${rowPath}.serverHalf`, ["FULL", "UPPER", "LOWER"]);
         choice(layer.blend, `${rowPath}.blend`, ["normal", "multiply", "screen", "darken", "lighten"]);
         finite(layer.opacity, `${rowPath}.opacity`);
         if (Number(layer.opacity) < 0 || Number(layer.opacity) > 1)

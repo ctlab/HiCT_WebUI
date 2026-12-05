@@ -113,6 +113,10 @@ export class LayerStackRenderer {
     if (!entry) return undefined;
     this.retained.delete(key);
     this.retainedBytes -= entry.bytes;
+    if (!entry.source.readyCacheSize()) {
+      entry.source.dispose();
+      return undefined;
+    }
     return entry.source;
   }
 
@@ -188,6 +192,7 @@ export class LayerStackRenderer {
     const baseDisplay = primary.displayGrid === "SEQUENCE_BP";
     for (const [index, layerState] of state.layers.entries()) {
       const existing = this.rendered.get(layerState.id);
+      if (existing && (existing.tileVersion !== layerState.version || reload)) this.clearRetained(layerState.id);
       if (!state.usesRegisteredRenderer || !layerState.visible || layerState.error || (assemblyOnly && !layerState.assembly)) {
         if (existing?.layer.getVisible()) {
           existing.layer.setVisible(false);
@@ -257,7 +262,6 @@ export class LayerStackRenderer {
         map.addLayer(layer);
       }
       const layer = entry.layer;
-      if (entry.tileVersion !== tileVersion || reload) this.clearRetained(layerState.id);
       if (entry.key !== key) {
         const previous = layer.getSource();
         const retained = this.takeRetained(this.retainedKey(layerState.id, key, tileVersion));
