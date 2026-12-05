@@ -2668,8 +2668,9 @@ class HiCViewAndLayersManager {
             for (const [id, options] of styles) store.setVisualization(id, options);
             store.setStyleRevisions(changed);
             if (!registered) {
-              this.reloadLegacyStyle("PRIMARY");
-              this.reloadLegacyStyle("SECONDARY");
+              const keepLoaded = changed.every(layer => previous.get(layer.id)?.contentVersion === layer.contentVersion);
+              this.reloadLegacyStyle("PRIMARY", keepLoaded);
+              this.reloadLegacyStyle("SECONDARY", keepLoaded);
             }
           }
         }
@@ -3526,11 +3527,11 @@ class HiCViewAndLayersManager {
     return layer as Layer<VectorSource>;
   }
 
-  public reloadLegacyStyle(source: "PRIMARY" | "SECONDARY"): void {
+  public reloadLegacyStyle(source: "PRIMARY" | "SECONDARY", keepLoaded = true): void {
     const layers = source === "PRIMARY" ? this.layersHolder.primaryHiCDataLayers : this.layersHolder.secondaryHiCDataLayers;
     for (const layer of [...layers, this.sequenceLayers.get(source)]) {
       const tiles = layer?.getSource();
-      if (tiles instanceof VersionedXYZContactMapSource) tiles.do_reload(true);
+      if (tiles instanceof VersionedXYZContactMapSource) tiles.do_reload(keepLoaded);
     }
   }
 

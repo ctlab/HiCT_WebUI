@@ -114,7 +114,13 @@ export const useLayersStore = defineStore("layersStore", () => {
     const updates = new Map(sources.map(source => [source.id, source]));
     layers.value = layers.value.map(layer => {
       const source = updates.get(layer.id);
-      return source ? { ...layer, version: source.version, visualizationVersion: source.visualizationVersion } : layer;
+      return source ? {
+        ...layer,
+        version: source.version,
+        contentVersion: source.contentVersion,
+        visualizationVersion: source.visualizationVersion,
+        pipelineMode: source.pipelineMode,
+      } : layer;
     });
   }
 

@@ -169,6 +169,7 @@ import {
 } from "@/app/core/visualization/viewportHistogram";
 import { histogramQuantile, type FiniteRange } from "@/app/core/visualization/tileSignalRange";
 import { ViewportWeightCoverageRequest } from "@/app/core/net/api/request";
+import { useLayersStore } from "@/app/stores/layersStore";
 type Endpoint = "lower" | "upper";
 const props = defineProps<{
   transfer?: string;
@@ -345,6 +346,7 @@ function escapePoint(event: KeyboardEvent) {
 }
 const result = shallowRef<SignalHistogram>();
 const layerRange = shallowRef<FiniteRange>();
+const layers = useLayersStore();
 const shownRange = computed(() => {
   const range = props.layerId ? layerRange.value : result.value;
   return range && range.min != null && range.max != null
@@ -577,6 +579,9 @@ function observe() {
   void refresh();
 }
 watch(() => props.manager, observe);
+watch(() => layers.layers.find(layer => layer.id === props.layerId)?.contentVersion, () => {
+  layerRange.value = undefined;
+});
 watch(
   () => props.context,
   () => void refresh()
