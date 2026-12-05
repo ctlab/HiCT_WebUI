@@ -149,6 +149,10 @@ class LinearTrackManager {
   public getAnalysisWarning(trackId: string) {
     return this.analysisWarnings.get(trackId);
   }
+  private readonly damageWarnings = new Map<string, string>();
+  public getDamageWarning(trackId: string) {
+    return this.damageWarnings.get(trackId) ?? this.tracks.find(track => track.trackId === trackId)?.damageWarning;
+  }
   private readonly lastTrackErrors = new Map<string, string>();
   private readonly prefetchExtentScreens = DEFAULT_PREFETCH_EXTENT_SCREENS;
   private pendingRefreshTimer: number | null = null;
@@ -860,6 +864,14 @@ class LinearTrackManager {
     );
     if (laneIndex < 0) return null;
     const track = snapshot.tracks[laneIndex];
+    if (track.damagedRanges?.some(range => {
+      const left = Math.floor(snapshot.viewport.pxToScreen(range.startPx));
+      const right = Math.max(left + 1, Math.ceil(snapshot.viewport.pxToScreen(range.endPx)));
+      return axisOffsetPx >= left && axisOffsetPx < right;
+    })) {
+      return { kind: "damage", trackId: track.trackId, trackName: track.name,
+        message: "This part of the file is damaged and can't be shown" };
+    }
     const { start: laneStart, end: laneEnd } = snapshot.laneBounds[laneIndex];
     const laneSize = laneEnd - laneStart;
     const renderStyle = (track.renderStyle ?? "SIGNAL").toUpperCase();
@@ -1330,6 +1342,12 @@ class LinearTrackManager {
         }, 1000);
       }
       response.tracks.forEach((track) => {
+        if (track.damageWarning && this.damageWarnings.get(track.trackId) !== track.damageWarning) {
+          const first = !this.damageWarnings.has(track.trackId);
+          this.damageWarnings.set(track.trackId, track.damageWarning);
+          if (first) useNotificationCenterStore().add("warning", `${track.name}: ${track.damageWarning}`);
+          this.notifyTrackListChanged();
+        }
         const previousWarning = this.analysisWarnings.get(track.trackId);
         if (
           (previousWarning?.detail ?? null) !== track.analysisWarning ||
@@ -1843,6 +1861,32 @@ class LinearTrackManager {
             previousEnd = end;
           }
         }
+      }
+      for (const range of track.damagedRanges ?? []) {
+        const length = orientation === "horizontal" ? canvas.width : canvas.height;
+        const from = Math.max(0, Math.floor(viewport.pxToScreen(range.startPx)));
+        const to = Math.min(length, Math.max(from + 1, Math.ceil(viewport.pxToScreen(range.endPx))));
+        if (to <= from || range.endPx <= viewport.startPx || range.startPx >= viewport.endPx) continue;
+        const horizontal = orientation === "horizontal";
+        const x = horizontal ? from : laneInnerStart, y = horizontal ? laneInnerStart : from;
+        const width = horizontal ? to - from : crossSpan, height = horizontal ? crossSpan : to - from;
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(x, y, width, height);
+        ctx.clip();
+        ctx.globalAlpha = 0.18;
+        ctx.fillStyle = textPalette.error;
+        ctx.fillRect(x, y, width, height);
+        ctx.globalAlpha = 0.55;
+        ctx.strokeStyle = textPalette.error;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        for (let line = x - height; line < x + width; line += 6) {
+          ctx.moveTo(line, y + height);
+          ctx.lineTo(line + height, y);
+        }
+        ctx.stroke();
+        ctx.restore();
       }
       ctx.restore();
       if (
@@ -3444,7 +3488,8 @@ type SignalHoverInfo = {
   count: number;
 };
 
-type TrackHoverInfo = FeatureHoverInfo | SignalHoverInfo;
+type TrackHoverInfo = FeatureHoverInfo | SignalHoverInfo |
+  { kind: "damage"; trackId: string; trackName: string; message: string };
 
 type SelectedTrackFeature = {
   trackId: string;

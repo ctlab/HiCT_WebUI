@@ -193,6 +193,10 @@
 
                     <TrackSearchNotice manager-row :map-manager="mapManager"
                       :notice="manager?.getAnalysisWarning(row.id)" />
+                    <div v-if="manager?.getDamageWarning(row.id)" class="tm-notice" role="status">
+                      <i class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i>
+                      {{ manager.getDamageWarning(row.id) }}
+                    </div>
                     <div v-if="row.track.importWarnings.length" class="tm-notice">
                       <i class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i>
                       Track imported with warnings

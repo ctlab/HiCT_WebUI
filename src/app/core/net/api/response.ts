@@ -161,7 +161,8 @@ class TrackSummaryResponse {
     public readonly rangeMax: number,
     /** Records skipped or corrected while reading the file. Empty when nothing was changed. */
     public readonly importWarnings: readonly string[] = [],
-    public readonly fileSizeBytes?: number
+    public readonly fileSizeBytes?: number,
+    public readonly damageWarning?: string
   ) {}
 }
 
@@ -208,7 +209,9 @@ class TrackRenderResponse {
     public readonly statusMessage: string | null = null,
     public readonly analysisWarning: string | null = null,
     public readonly samplingBpResolution?: number,
-    public readonly editedJoinCount?: number
+    public readonly editedJoinCount?: number,
+    public readonly damageWarning?: string,
+    public readonly damagedRanges?: readonly { startPx: number; endPx: number }[]
   ) {}
 }
 

@@ -4,6 +4,10 @@
     <button type="button" class="track-signal-range" :data-track-id="trackId"
       :title="description" :aria-label="`Range for ${name}: ${summary}`"
       @pointerdown.stop @dblclick.stop @click.stop="openRange">{{ summary }}</button>
+    <span v-if="damageWarning" class="track-damage-warning" role="img"
+      :aria-label="damageWarning" :title="damageWarning">
+      <i class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i>
+    </span>
   </div>
 </template>
 
@@ -18,6 +22,7 @@ const props = defineProps<{
   range: SignalTrackRange;
   orientation: TrackOrientation;
   placement: CSSProperties;
+  damageWarning?: string;
 }>();
 const summary = computed(() => [
   `${formatSignal(props.range.min)} – ${formatSignal(props.range.max)}`,
@@ -77,5 +82,10 @@ function openRange() {
 }
 .track-signal-range:hover, .track-signal-range:focus-visible {
   border-color: var(--hict-primary, #2563eb);
+}
+.track-damage-warning {
+  flex-shrink: 0;
+  color: var(--bs-warning-text-emphasis, #664d03);
+  pointer-events: auto;
 }
 </style>

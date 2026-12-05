@@ -196,7 +196,8 @@ class TrackSummaryResponseDTO extends InboundDTO<TrackSummaryResponse> {
       Array.isArray(this.json["importWarnings"])
         ? (this.json["importWarnings"] as unknown[]).map(String)
         : [],
-      this.json["fileSizeBytes"] as number | undefined
+      this.json["fileSizeBytes"] as number | undefined,
+      typeof this.json["damageWarning"] === "string" ? this.json["damageWarning"] : undefined
     );
   }
 }
@@ -267,7 +268,12 @@ class TrackRenderResponseDTO extends InboundDTO<TrackRenderResponse> {
       (this.json["analysisWarning"] as string) ?? null,
       this.json["samplingBpResolution"] as number | undefined,
       typeof this.json["editedJoinCount"] === "number" && Number.isSafeInteger(this.json["editedJoinCount"]) &&
-        this.json["editedJoinCount"] > 0 ? this.json["editedJoinCount"] : undefined
+        this.json["editedJoinCount"] > 0 ? this.json["editedJoinCount"] : undefined,
+      typeof this.json["damageWarning"] === "string" ? this.json["damageWarning"] : undefined,
+      Array.isArray(this.json["damagedRanges"])
+        ? (this.json["damagedRanges"] as { startPx: number; endPx: number }[]).filter(
+          (range) => Number.isSafeInteger(range?.startPx) && Number.isSafeInteger(range?.endPx) && range.endPx > range.startPx
+        ) : undefined
     );
   }
 }

@@ -38,6 +38,7 @@
     <canvas ref="trackCanvas"></canvas>
     <template v-for="(track, index) in axisTracks" :key="'range-' + track.trackId">
       <TrackSignalRange v-if="signalRanges[track.trackId]" :track-id="track.trackId"
+        :damage-warning="props.mapManager?.linearTrackManager.getDamageWarning(track.trackId)"
         :name="track.name" :range="signalRanges[track.trackId]" orientation="vertical"
         :placement="{ left: 'calc(' + laneBounds[index].start * 100 + '% + 4px)', width: 'calc(' + (laneBounds[index].end - laneBounds[index].start) * 100 + '% - 8px)' }" />
     </template>
@@ -345,6 +346,16 @@ const onMouseMoveFeature = (event: MouseEvent): void => {
     return;
   }
   featureTooltipPoint.value = { x: event.clientX, y: event.clientY };
+  if (hit.kind === "damage") {
+    featureTooltipIsSignal.value = true;
+    featureTooltipTitle.value = hit.trackName;
+    featureTooltipRange.value = hit.message;
+    featureTooltipSecondary.value = "";
+    featureTooltipWarning.value = "";
+    featureTooltipAttributes.value = [];
+    featureTooltipVisible.value = true;
+    return;
+  }
   featureTooltipIsSignal.value = hit.kind === "signal";
   featureTooltipTitle.value =
     hit.kind === "feature"
