@@ -431,6 +431,8 @@
       :map-manager="mapManager"
       :open-primary-dataset="openPrimaryDatasetFromWizard"
       :prefill="wizardPrefill"
+      @primary-fasta-linked="onFastaLinked"
+      @agp-loaded="onAgpLoaded"
       @dismissed="
         wizardOpen = false;
         wizardPrefill = undefined;

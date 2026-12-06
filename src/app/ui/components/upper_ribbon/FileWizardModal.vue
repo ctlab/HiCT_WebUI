@@ -36,9 +36,15 @@
         <div class="modal-content wizard-content">
           <div class="modal-header">
             <div>
-              <h5 id="wizard-title" class="modal-title">Open with options</h5>
+              <h5 id="wizard-title" class="modal-title">
+                {{ runState.completed ? "Map opened" : "Open with options" }}
+              </h5>
               <small class="text-muted">
-                Choose a map and, if you have them, a FASTA and a layout.
+                {{ runState.completed
+                  ? runState.savedConversion
+                    ? "The converted map was saved. Review any steps that need attention."
+                    : "Opened with the files that worked."
+                  : "Choose a map and, if you have them, a FASTA and a layout." }}
               </small>
             </div>
             <button
@@ -46,10 +52,38 @@
               class="btn-close"
               aria-label="Close dialog"
               :disabled="runState.running"
-              @click="emit('dismissed')"
+              @click="dismissWizard"
             ></button>
           </div>
-          <div class="modal-body wizard-body">
+          <div v-if="runState.completed" class="modal-body">
+            <ul class="wizard-outcomes">
+              <li v-for="outcome in outcomes" :key="outcome.id" :data-outcome="outcome.id" :data-status="outcome.status">
+                <i v-if="outcome.status === 'succeeded'" class="bi bi-check-circle-fill text-success" aria-label="Succeeded"></i>
+                <i v-else-if="outcome.status === 'failed'" class="bi bi-x-circle-fill text-danger" aria-label="Failed"></i>
+                <i v-else-if="outcome.status === 'skipped'" class="bi bi-dash-circle text-muted" aria-label="Skipped"></i>
+                <span v-else class="spinner-border spinner-border-sm text-primary" role="status" aria-label="Working"></span>
+                <div>
+                  <strong>{{ outcome.id.startsWith("track-") && outcome.filename ? shortFilename(outcome.filename) : outcome.label }}</strong>
+                  <p v-if="outcome.status === 'failed'">{{ outcome.message }}</p>
+                  <p v-else-if="outcome.status === 'skipped'" class="text-muted small">
+                    {{ outcome.id.startsWith("track-skipped-") ? outcome.message : "Skipped" }}
+                  </p>
+                  <p v-else-if="outcome.message || (outcome.filename && !outcome.id.startsWith('track-'))" class="text-muted small">
+                    {{ outcome.message || shortFilename(outcome.filename) }}
+                  </p>
+                  <div v-if="outcome.status === 'failed'" class="wizard-outcome-actions">
+                    <button v-if="outcomeActions.has(outcome.id)" type="button" class="btn btn-sm btn-outline-primary"
+                      :disabled="runState.running" @click="retryOutcome(outcome)">Retry</button>
+                    <button v-if="outcome.selector" type="button" class="btn btn-sm btn-outline-primary"
+                      :disabled="runState.running" @click="chooseOutcomeFile(outcome)">Choose another file…</button>
+                    <button type="button" class="btn btn-sm btn-outline-secondary"
+                      :disabled="runState.running" @click="outcome.status = 'skipped'">Skip</button>
+                  </div>
+                </div>
+              </li>
+            </ul>
+          </div>
+          <div v-else class="modal-body wizard-body">
             <nav class="wizard-steps" aria-label="Opening steps">
               <button
                 v-for="(step, index) in visibleSteps"
@@ -126,6 +160,11 @@
                         v-else-if="primarySource.resolution"
                         class="alert alert-light border py-2 mb-0"
                       >
+                        <fieldset v-if="primarySource.resolution.action === 'REUSE_CONVERTED'" class="wizard-conversion-choice">
+                          <label><input v-model="primarySource.forceConversion" name="primary-conversion" type="radio" :value="false">
+                            {{ convertedMapReuseLabel(primarySource.resolution) }}</label>
+                          <label><input v-model="primarySource.forceConversion" name="primary-conversion" type="radio" :value="true"> Convert again</label>
+                        </fieldset>
                         <small class="d-block">
                           Action:
                           <strong>{{
@@ -386,9 +425,7 @@
                           </button>
                         </div>
                         <small class="text-muted d-block mt-2">
-                          HiCT applies AGP layouts after opening. For a .hic
-                          map, you can use an .assembly file during conversion.
-                          For other maps, convert the .assembly file to AGP first.
+                          HiCT applies the assembly layout after opening the map.
                         </small>
                         <div
                           v-if="selectedHicSourceCount > 0"
@@ -532,6 +569,9 @@
                       {{ overlayAssemblySource }}
                     </div>
                   </div>
+                  <div v-for="skipped in skippedTracks" :key="skipped.filename" class="alert alert-warning py-2">
+                    <strong>{{ shortFilename(skipped.filename) }}</strong><br>{{ skipped.message }}
+                  </div>
                   <div v-if="runState.running" class="alert alert-info">
                     <div
                       class="d-flex justify-content-between align-items-center"
@@ -593,12 +633,6 @@
                   </ul>
                   <div v-if="runState.error" class="alert alert-danger">
                     {{ runState.error }}
-                  </div>
-                  <div
-                    v-if="runState.completed && !runState.error"
-                    class="alert alert-success"
-                  >
-                    Wizard completed successfully.
                   </div>
                 </div>
                 <div class="wizard-section">
@@ -669,7 +703,7 @@
                       <div class="wizard-card-body">
                         <ConversionResourceFields id-prefix="wizard-conversion" v-model:threads="conversionThreads"
                           v-model:memory-gib="conversionMemoryGiB" />
-                        <div class="form-check">
+                        <div v-if="primarySource.resolution?.action !== 'REUSE_CONVERTED'" class="form-check">
                           <input
                             id="primary-force-conversion"
                             v-model="primarySource.forceConversion"
@@ -953,6 +987,9 @@
                       >
                         Add tracks…
                       </button>
+                    </div>
+                    <div v-for="skipped in skippedTracks" :key="skipped.filename" class="alert alert-warning py-2">
+                      <strong>{{ shortFilename(skipped.filename) }}</strong><br>{{ skipped.message }}
                     </div>
                     <div
                       v-if="selectedTracks.length === 0"
@@ -1247,7 +1284,10 @@
               </template>
             </section>
           </div>
-          <div class="modal-footer hict-modal-footer">
+          <div v-if="runState.completed" class="modal-footer hict-modal-footer">
+            <button type="button" class="btn btn-primary btn-sm" :disabled="runState.running" @click="dismissWizard">Done</button>
+          </div>
+          <div v-else class="modal-footer hict-modal-footer">
             <span class="wizard-step-status me-auto" role="status">
               Step {{ currentStepIndex + 1 }} of {{ visibleSteps.length }}
             </span>
@@ -1256,7 +1296,7 @@
               :disabled="runState.running"
               @click="emit('dismissed')"
             >
-              {{ runState.completed ? "Close" : "Cancel" }}
+              Cancel
             </button>
             <button
               v-if="currentStepIndex > 0"
@@ -1278,7 +1318,7 @@
               v-else
               class="btn btn-primary"
               :disabled="runState.running"
-              @click="onFinishClicked"
+              @click="runWizard"
             >
               Open map
             </button>
@@ -1294,7 +1334,7 @@
       :file-type="selectorState.fileType"
       :note="selectorState.note"
       :file-name-predicate="selectorState.predicate"
-      :multi-select="selectorState.kind === 'track'"
+      :multi-select="selectorState.kind === 'track' && recoveryOutcomeId === null"
       @selected="onSelectorPicked"
       @selected-many="onSelectorPickedMany"
       @dismissed="closeSelector"
@@ -1364,6 +1404,7 @@ import DoiCitation from "@/app/ui/components/common/DoiCitation.vue";
 import type { WizardPrefill } from "./wizardPrefill";
 import { extractErrorMessage } from "@/app/core/net/api/errorMessage";
 import { useEscDismissableDialog } from "@/app/ui/escapeDialogRegistry";
+import { trackFileType } from "../tracks/trackFiles";
 import UniversalFileSelector from "./UniversalFileSelector.vue";
 
 type WizardStepId =
@@ -1422,6 +1463,17 @@ type SelectorKind =
   | "primary-chrom-sizes"
   | "secondary-chrom-sizes";
 
+type WizardOutcome = {
+  id: string;
+  label: string;
+  filename: string;
+  status: "running" | "succeeded" | "failed" | "skipped";
+  message: string;
+  selector?: SelectorKind;
+};
+
+type WizardAction = (filename: string) => Promise<string | void>;
+
 const BLEND_MODES: WizardBlendMode[] = [
   "OVER",
   "ADD",
@@ -1438,6 +1490,8 @@ const CONVERSION_LOG_RENDER_DEBOUNCE_MS = 150;
 
 const emit = defineEmits<{
   (e: "dismissed"): void;
+  (e: "primary-fasta-linked", filename: string): void;
+  (e: "agp-loaded", filename: string): void;
 }>();
 
 const rootElement = ref<HTMLElement | null>(null);
@@ -1459,9 +1513,7 @@ useEscDismissableDialog({
   priority: 1070,
   isOpen: () => true,
   canClose: () => !runState.running,
-  requestClose: () => {
-    emit("dismissed");
-  },
+  requestClose: dismissWizard,
 });
 
 const sessionStore = useSessionStore();
@@ -1538,6 +1590,10 @@ const primaryAgp = ref("");
 const secondaryAgp = ref("");
 const overlayAssemblySource = ref<OverlayAssemblySource>("PRIMARY");
 const selectedTracks = ref<SelectedTrack[]>([]);
+const skippedTracks = ref<{ filename: string; message: string }[]>([]);
+const outcomes = ref<WizardOutcome[]>([]);
+const outcomeActions = new Map<string, WizardAction>();
+const recoveryOutcomeId = ref<string | null>(null);
 let disposed = false;
 const fixableIssuePolicy = reactive<Record<string, "ignore" | "discard">>({});
 const precomputeTracks = ref(true);
@@ -1569,6 +1625,7 @@ const selectorState = reactive<{
 const runState = reactive<{
   running: boolean;
   completed: boolean;
+  savedConversion: boolean;
   error: string;
   currentStepId: WizardStepId;
   currentMessage: string;
@@ -1577,6 +1634,7 @@ const runState = reactive<{
 }>({
   running: false,
   completed: false,
+  savedConversion: false,
   error: "",
   currentStepId: "finish",
   currentMessage: "",
@@ -1847,7 +1905,7 @@ const selectedHicToolchainNote = computed(() => {
 
 const hicAssemblyAndFastaWarning = computed(
   () =>
-    "For the best .hic conversion quality, provide the matching .assembly and FASTA files. If a .hic source is paired with .assembly but no FASTA, contig-border placement will be less precise and borders may look shifted at intermediate zoom levels."
+    "Link the matching FASTA for sequence export. HiCT applies the assembly layout after opening the converted map."
 );
 
 const canRunWizard = computed(() => wizardBlockingIssues.value.length === 0);
@@ -2012,44 +2070,22 @@ const wizardCheckItems = computed<WizardCheckItem[]>(() => {
       overlayAssemblySource.value === "PRIMARY";
     items.push({
       id: "primary-assembly",
-      kind: !isAuthoritative
-        ? "warning"
-        : primaryAgp.value.toLowerCase().endsWith(".agp") ||
-          primarySource.filename.toLowerCase().endsWith(".hic")
-        ? "pass"
-        : "warning",
+      kind: isAuthoritative ? "pass" : "warning",
       title: "Primary assembly",
       message: !isAuthoritative
         ? "Primary AGP is not authoritative in this run and will not replace the secondary-driven overlay assembly."
-        : primaryAgp.value.toLowerCase().endsWith(".assembly")
-        ? "HiCT uses the .assembly file when converting the .hic file. For an already converted matrix, convert the layout to AGP before applying it."
-        : "AGP will be loaded after the primary matrix is opened.",
-      fixable:
-        isAuthoritative &&
-        primaryAgp.value.toLowerCase().endsWith(".assembly") &&
-        !primarySource.filename.toLowerCase().endsWith(".hic"),
+        : "The assembly layout will be applied after the primary map opens.",
     });
   }
   if (secondaryAgp.value && requiresSecondarySource.value) {
     const isAuthoritative = overlayAssemblySource.value === "SECONDARY";
     items.push({
       id: "secondary-assembly",
-      kind: !isAuthoritative
-        ? "warning"
-        : secondaryAgp.value.toLowerCase().endsWith(".agp") ||
-          secondarySource.filename.toLowerCase().endsWith(".hic")
-        ? "pass"
-        : "warning",
+      kind: isAuthoritative ? "pass" : "warning",
       title: "Secondary assembly",
       message: !isAuthoritative
         ? "Secondary AGP is not authoritative in this run and will not replace the primary-driven overlay assembly."
-        : secondaryAgp.value.toLowerCase().endsWith(".assembly")
-        ? "HiCT uses the .assembly file when converting the .hic file. For an already converted matrix, convert the layout to AGP before applying it."
-        : "AGP will be loaded after the secondary matrix is opened.",
-      fixable:
-        isAuthoritative &&
-        secondaryAgp.value.toLowerCase().endsWith(".assembly") &&
-        !secondarySource.filename.toLowerCase().endsWith(".hic"),
+        : "The assembly layout will be applied after the secondary map opens.",
     });
   }
   if (selectedTracks.value.length === 0) {
@@ -2105,8 +2141,7 @@ const wizardCheckItems = computed<WizardCheckItem[]>(() => {
       id: "hic-conversion-guidance",
       kind: "warning",
       title: ".hic conversion guidance",
-      message:
-        "For the best conversion quality, pair each .hic source with the matching .assembly and FASTA. If .assembly is available but FASTA is missing, contig borders may be less accurate and may appear shifted at intermediate zoom levels.",
+      message: hicAssemblyAndFastaWarning.value,
     });
   }
   if (toolchainStatus.value && !toolchainStatus.value.hicConversionAvailable) {
@@ -2228,24 +2263,24 @@ const isChromSizesFilename = (name: string): boolean => {
   );
 };
 
-const isTrackFilename = (name: string): boolean => {
-  const lowered = name.toLowerCase();
-  return [
-    ".bed",
-    ".bed.gz",
-    ".vcf",
-    ".vcf.gz",
-    ".gff",
-    ".gff.gz",
-    ".gff3",
-    ".gff3.gz",
-    ".gtf",
-    ".gtf.gz",
-    ".bw",
-    ".bigwig",
-    ".bam",
-  ].some((suffix) => lowered.endsWith(suffix));
-};
+const isTrackFilename = (name: string): boolean => Boolean(trackFileType(name));
+const isBedpeTrack = (name: string): boolean => stripCompressionSuffix(name).toLowerCase().endsWith(".bedpe");
+const shortFilename = (path: string): string => path.replaceAll("\\", "/").split("/").pop() || path;
+
+function unsupportedTrackMessage(filename: string): string {
+  return isBedpeTrack(filename)
+    ? "BEDPE loops aren't supported yet; this file will be skipped"
+    : "HiCT can't open this file as a 1D track; it will be skipped";
+}
+
+function convertedMapReuseLabel(resolution: MatrixSourceResolutionResponse): string {
+  const modified = resolution.outputFingerprint?.modifiedAtMs;
+  if (!modified) return "Use the converted map";
+  const time = new Intl.DateTimeFormat(undefined, {
+    dateStyle: "medium", timeStyle: "short",
+  }).format(modified);
+  return `Use the converted map from ${time}`;
+}
 
 const isFastaFilename = (name: string): boolean => {
   const lowered = name.toLowerCase();
@@ -2328,10 +2363,11 @@ const openSelector = (kind: SelectorKind): void => {
   }
   if (kind === "track") {
     selectorState.title = "Select 1D track files";
-    selectorState.fileType = ".bed, .vcf, .gff, .gtf, .bw, .bigwig, .bam";
+    selectorState.fileType = ".bed, .bedGraph, .vcf, .gff, .gtf, .bw, .bigwig, .bam";
     selectorState.note =
       "Track caches are fingerprinted and can be reused when unchanged.";
-    selectorState.predicate = isTrackFilename;
+    selectorState.predicate = (filename) => isTrackFilename(filename) ||
+      (recoveryOutcomeId.value === null && isBedpeTrack(filename));
     return;
   }
   if (kind === "primary-fasta" || kind === "secondary-fasta") {
@@ -2372,12 +2408,12 @@ const openSelector = (kind: SelectorKind): void => {
       ? "Select primary assembly file"
       : "Select secondary assembly file";
   selectorState.fileType = ".agp, .assembly";
-  selectorState.note =
-    "HiCT loads .agp files after opening the map. For a .hic source, HiCT applies the .assembly file during conversion.";
+  selectorState.note = "HiCT applies the assembly layout after opening the map.";
   selectorState.predicate = isAssemblyLayoutFilename;
 };
 
 const closeSelector = (): void => {
+  recoveryOutcomeId.value = null;
   selectorState.kind = null;
   selectorState.title = "";
   selectorState.fileType = "";
@@ -2399,6 +2435,7 @@ const resolveMatrixSource = async (
 ): Promise<void> => {
   const source = role === "primary" ? primarySource : secondarySource;
   const requestId = ++source.resolveRequestId;
+  if (source.filename !== filename) source.forceConversion = false;
   source.filename = filename;
   source.resolution = null;
   source.resolving = true;
@@ -2419,8 +2456,24 @@ const resolveMatrixSource = async (
   }
 };
 
+watch([buildResolutionPyramid, balanceInputCoolers], () => {
+  for (const role of ["primary", "secondary"] as const) {
+    const draft = role === "primary" ? primarySource : secondarySource;
+    if (!isCoolerFilename(draft.filename)) continue;
+    void resolveMatrixSource(draft.filename, role).catch((error) =>
+      reportFailure("Check converted map", error)
+    );
+  }
+});
+
 const addTrack = async (filename: string): Promise<void> => {
   if (selectedTracks.value.some((track) => track.filename === filename)) {
+    return;
+  }
+  if (!isTrackFilename(filename)) {
+    if (!skippedTracks.value.some((file) => file.filename === filename)) {
+      skippedTracks.value.push({ filename, message: unsupportedTrackMessage(filename) });
+    }
     return;
   }
   const entry: SelectedTrack = {
@@ -2463,8 +2516,14 @@ const removeTrack = (filename: string): void => {
 
 const onSelectorPicked = async (filename: string): Promise<void> => {
   const kind = selectorState.kind;
+  const recovery = outcomes.value.find((outcome) => outcome.id === recoveryOutcomeId.value);
   closeSelector();
-  if (!kind) {
+  if (!kind || !filename) {
+    return;
+  }
+  if (recovery) {
+    recovery.filename = filename;
+    await retryOutcome(recovery);
     return;
   }
   try {
@@ -2587,6 +2646,53 @@ const describeConversionPlan = (source: SourceDraft): string => {
   return `open ${source.resolution.resolvedFilename}`;
 };
 
+function recordOutcome(id: string, label: string, filename: string, message = "", status: WizardOutcome["status"] = "succeeded"): void {
+  outcomes.value.push({ id, label, filename, status, message });
+}
+
+async function settleOptionalOutcome(outcome: WizardOutcome, action: WizardAction): Promise<void> {
+  outcome.status = "running";
+  outcome.message = "";
+  try {
+    outcome.message = await action(outcome.filename) || "";
+    outcome.status = "succeeded";
+  } catch (error) {
+    const reason = extractErrorMessage(error);
+    outcome.message = outcome.label === "AGP"
+      ? `${shortFilename(outcome.filename)} could not be applied. ${reason}`
+      : reason;
+    outcome.status = "failed";
+  }
+}
+
+async function runOptional(
+  id: string, label: string, filename: string, step: WizardStepId, action: WizardAction, selector?: SelectorKind
+): Promise<void> {
+  const outcome = reactive<WizardOutcome>({ id, label, filename, status: "running", message: "", selector });
+  outcomes.value.push(outcome);
+  outcomeActions.set(id, action);
+  runState.currentStepId = step;
+  runState.currentMessage = filename ? shortFilename(filename) : label;
+  await settleOptionalOutcome(outcome, action);
+}
+
+async function retryOutcome(outcome: WizardOutcome): Promise<void> {
+  const action = outcomeActions.get(outcome.id);
+  if (!action || runState.running) return;
+  runState.running = true;
+  try {
+    await settleOptionalOutcome(outcome, action);
+  } finally {
+    runState.running = false;
+  }
+}
+
+function chooseOutcomeFile(outcome: WizardOutcome): void {
+  if (!outcome.selector || runState.running) return;
+  recoveryOutcomeId.value = outcome.id;
+  openSelector(outcome.selector);
+}
+
 const ensureOpenedFilename = async (source: SourceDraft): Promise<string> => {
   if (!source.filename) {
     throw new Error("Matrix file is not selected");
@@ -2601,26 +2707,29 @@ const ensureOpenedFilename = async (source: SourceDraft): Promise<string> => {
   if (!resolution) {
     throw new Error(`Failed to resolve source ${source.filename}`);
   }
-  const forceCoolerPreparation =
-    isCoolerFilename(source.filename) &&
-    canConvertSource(source) &&
-    (buildResolutionPyramid.value || balanceInputCoolers.value);
-  if (
-    !(source.forceConversion && canConvertSource(source)) &&
-    !forceCoolerPreparation &&
-    (resolution.action === "OPEN_DIRECT" ||
-      resolution.action === "REUSE_CONVERTED")
-  ) {
+  const primary = source === primarySource;
+  const conversionId = primary ? "primary-conversion" : "secondary-conversion";
+  const conversionLabel = primary ? "Conversion" : "Secondary conversion";
+  if (resolution.action === "OPEN_DIRECT") {
+    return resolution.resolvedFilename;
+  }
+  if (resolution.action === "REUSE_CONVERTED" && !source.forceConversion) {
+    runState.savedConversion = true;
+    recordOutcome(conversionId, conversionLabel, resolution.resolvedFilename,
+      `Reused the converted map · ${shortFilename(resolution.resolvedFilename)}`);
     return resolution.resolvedFilename;
   }
   runState.currentStepId = "conversion";
   runState.currentMessage = `Converting ${source.filename}`;
-  const assemblyFilename =
-    source === primarySource ? primaryAgp.value : secondaryAgp.value;
+  const balancesWeights = balanceInputCoolers.value && (
+    isCoolerFilename(source.filename) ||
+    source.filename.toLowerCase().endsWith(".hic") ||
+    isHictkLoadFilename(source.filename)
+  );
+  let weightFailure = false;
   const started = await props.networkManager.requestManager.startConversionJob(
     new StartConversionJobRequest({
       filename: source.filename,
-      assemblyFilename: assemblyFilename || undefined,
       direction: resolution.conversionDirection ?? undefined,
       overwrite: true,
       binTableFilename: source.binTableFilename || undefined,
@@ -2639,24 +2748,37 @@ const ensureOpenedFilename = async (source: SourceDraft): Promise<string> => {
     (job) => {
       runState.currentConversion = job;
       runState.currentMessage = job.currentStageLabel || job.status;
+      weightFailure ||= balancesWeights && job.logs.some(line =>
+        line.includes("hictk balance failed for resolution") || line.includes("ICE produced no usable weights"));
     }
+  );
+  runState.savedConversion = true;
+  recordOutcome(conversionId, conversionLabel, finishedJob.outputFilename);
+  if (balancesWeights) recordOutcome(
+    `${conversionId}-weights`, "Weights", "",
+    weightFailure ? "Some resolutions could not be balanced. The map was saved, and those resolutions show raw contacts." : "",
+    weightFailure ? "failed" : "succeeded",
   );
   return finishedJob.outputFilename;
 };
 
-const waitForTrackPrecompute =
-  async (): Promise<TracksPrecomputeStatusResponse> => {
-    for (;;) {
-      const status =
-        await props.networkManager.requestManager.getTracksPrecomputeStatus();
-      runState.trackPrecomputeStatus = status;
-      runState.currentMessage = `Running jobs: ${status.runningJobs}`;
-      if (status.runningJobs <= 0) {
-        return status;
-      }
-      await sleep(750);
+const waitForTrackPrecompute = async (trackIds: string[]): Promise<void> => {
+  const included = new Set(trackIds);
+  for (;;) {
+    const status = await props.networkManager.requestManager.getTracksPrecomputeStatus();
+    runState.trackPrecomputeStatus = status;
+    const tracks = status.tracks.filter(track => included.has(track.trackId));
+    const running = tracks.filter(track => ["queued", "running", "cancelling"].includes(track.status));
+    runState.currentMessage = `Running jobs: ${running.length}`;
+    if (!running.length) {
+      const failed = tracks.filter(track => track.status === "failed" || track.status === "cancelled");
+      if (failed.length) throw new Error(failed.map(track =>
+        `${track.trackName}: ${track.error || "Track preparation did not finish."}`).join(" "));
+      return;
     }
-  };
+    await sleep(750);
+  }
+};
 
 const applyWizardPresentationState = (): void => {
   matrixViewStore.setPresentationMode(viewMode.value);
@@ -2732,15 +2854,18 @@ const openAdvancedStep = async (): Promise<void> => {
   advanced.querySelector("summary")?.focus();
 };
 
-const onFinishClicked = async (): Promise<void> => {
-  if (runState.completed && !runState.running) {
-    emit("dismissed");
-    return;
-  }
-  await runWizard();
-};
+function dismissWizard(): void {
+  emit("dismissed");
+  if (!runState.completed) return;
+  const manager = props.networkManager.mapManager;
+  requestAnimationFrame(() => {
+    manager?.scheduleWorkspaceLayoutRefresh();
+    void manager?.stabilizeInitialViewport({ fit: false });
+  });
+}
 
 const runWizard = async (): Promise<void> => {
+  if (runState.running) return;
   if (!canRunWizard.value) {
     const issue = wizardMain.value?.querySelector<HTMLElement>(
       ".wizard-blocking-issues"
@@ -2755,6 +2880,9 @@ const runWizard = async (): Promise<void> => {
   }
   runState.running = true;
   runState.completed = false;
+  runState.savedConversion = false;
+  outcomes.value = [];
+  outcomeActions.clear();
   runState.error = "";
   runState.currentMessage = "";
   runState.currentConversion = null;
@@ -2787,11 +2915,12 @@ const runWizard = async (): Promise<void> => {
     );
     await props.openPrimaryDataset(
       primaryOpenedFilename,
-      primaryFasta.value || undefined,
+      undefined,
       {
         applyDefaultPreset: false,
       }
     );
+    if (!outcomes.value.length) recordOutcome("map", "Map", primaryOpenedFilename);
     await nextTick();
 
     const mapManager =
@@ -2874,55 +3003,40 @@ const runWizard = async (): Promise<void> => {
         pipelineConfig
       );
     }
-    if (secondaryFasta.value && requiresSecondarySource.value) {
-      runState.currentStepId = "fasta";
-      runState.currentMessage = `Linking ${secondaryFasta.value}`;
-      const secondaryLinkResponse =
-        await props.networkManager.requestManager.linkFASTA(
-          new LinkFASTARequest({
-            fastaFilename: secondaryFasta.value,
+    const requests = props.networkManager.requestManager;
+    for (const source of ["PRIMARY", "SECONDARY"] as const) {
+      const primary = source === "PRIMARY";
+      const selected = primary ? primaryFasta.value : secondaryFasta.value;
+      if (!selected || (!primary && !requiresSecondarySource.value)) continue;
+      const id = primary ? "primary-fasta" : "secondary-fasta";
+      await runOptional(id, primary ? "FASTA" : "Secondary FASTA", selected, "fasta",
+        async (filename) => {
+          const response = await requests.linkFASTA(new LinkFASTARequest({
+            fastaFilename: filename,
             allowMismatch: true,
-            source: "SECONDARY",
-          })
-        );
-      secondaryLinkResponse.warnings.forEach((warning) =>
-        toast.message(warning)
-      );
+            source,
+          }));
+          if (!response.linked) throw new Error(response.warnings[0] || "The FASTA could not be linked.");
+          if (primary) emit("primary-fasta-linked", filename);
+          return response.warnings[0];
+        }, id);
     }
 
+    const assemblySource = requiresSecondarySource.value ? overlayAssemblySource.value : "PRIMARY";
     if (requiresSecondarySource.value) {
       runState.currentStepId = "agp";
-      runState.currentMessage = `Synchronizing ${overlayAssemblySource.value.toLowerCase()} assembly source`;
-      await setAuthoritativeAssemblySource(overlayAssemblySource.value);
-      const authoritativeAgp =
-        overlayAssemblySource.value === "PRIMARY"
-          ? primaryAgp.value
-          : secondaryAgp.value;
-      if (authoritativeAgp && authoritativeAgp.toLowerCase().endsWith(".agp")) {
-        runState.currentMessage = `Loading ${authoritativeAgp}`;
-        await props.networkManager.requestManager.loadAGP(
-          new LoadAGPRequest({
-            agpFilename: authoritativeAgp,
-            source: overlayAssemblySource.value,
-          })
-        );
-        sessionStore.setLastAgpFilename(authoritativeAgp);
-      }
-      runState.currentMessage = "Refreshing overlay resolution model";
+      runState.currentMessage = `Synchronizing ${assemblySource.toLowerCase()} assembly source`;
+      await setAuthoritativeAssemblySource(assemblySource);
       await refreshSecondaryResolutionModelFromBackend(mapManager);
-    } else if (
-      primaryAgp.value &&
-      primaryAgp.value.toLowerCase().endsWith(".agp")
-    ) {
-      runState.currentStepId = "agp";
-      runState.currentMessage = `Loading ${primaryAgp.value}`;
-      await props.networkManager.requestManager.loadAGP(
-        new LoadAGPRequest({
-          agpFilename: primaryAgp.value,
-          source: "PRIMARY",
-        })
-      );
-      sessionStore.setLastAgpFilename(primaryAgp.value);
+    }
+    const authoritativeAgp = assemblySource === "PRIMARY" ? primaryAgp.value : secondaryAgp.value;
+    if (authoritativeAgp) {
+      const id = assemblySource === "PRIMARY" ? "primary-agp" : "secondary-agp";
+      await runOptional(id, "AGP", authoritativeAgp, "agp", async (filename) => {
+        await requests.loadAGP(new LoadAGPRequest({ agpFilename: filename, source: assemblySource }));
+        emit("agp-loaded", filename);
+        await refreshSecondaryResolutionModelFromBackend(mapManager);
+      }, id);
     }
 
     runState.currentStepId = "finish";
@@ -2932,30 +3046,42 @@ const runWizard = async (): Promise<void> => {
     await mapManager.visualizationManager.applyOpeningViewportQuantileThreshold();
     await mapManager.reloadTilesFromBackend();
 
-    for (const track of selectedTracks.value) {
-      runState.currentStepId = "tracks";
-      runState.currentMessage = `Opening ${track.filename}`;
-      const opened = await props.networkManager.requestManager.openTrack(
-        track.filename,
-        track.displayName || undefined
-      );
-      if (opened.importWarnings.length > 0)
-        toast.message(`${track.filename}: ${opened.importWarnings[0]}`, {
-          description: opened.importWarnings.slice(1).join("\n"),
-          duration: 20000,
-        });
+    const openedTrackIds: string[] = [];
+    for (const [index, track] of selectedTracks.value.entries()) {
+      await runOptional(`track-file-${index}`, track.displayName, track.filename, "tracks",
+        async (filename) => {
+          const opened = await requests.openTrack(filename,
+            filename === track.filename ? track.displayName || undefined : undefined);
+          openedTrackIds.push(opened.trackId);
+          await mapManager.linearTrackManager.refreshTrackList().catch(() => undefined);
+          return opened.importWarnings[0] || opened.damageWarning;
+        }, "track");
     }
-    await mapManager.linearTrackManager.refreshTrackList();
+    for (const [index, skipped] of skippedTracks.value.entries()) {
+      recordOutcome(`track-skipped-${index}`, "", skipped.filename, skipped.message, "skipped");
+    }
 
-    if (precomputeTracks.value && selectedTracks.value.length > 0) {
-      runState.currentStepId = "track-precompute";
-      runState.currentMessage = "Starting track precompute";
-      runState.trackPrecomputeStatus =
-        await props.networkManager.requestManager.startTracksPrecompute(
-          undefined,
-          forceTrackPrecompute.value
-        );
-      await waitForTrackPrecompute();
+    if (precomputeTracks.value && openedTrackIds.length > 0) {
+      await runOptional("track-precompute", "1D track preparation", "", "track-precompute", async () => {
+        const scheduled = [];
+        const failures = [];
+        for (const trackId of openedTrackIds) {
+          try {
+            runState.trackPrecomputeStatus = await requests.startTracksPrecompute(trackId, forceTrackPrecompute.value);
+            scheduled.push(trackId);
+          } catch (error) {
+            failures.push(extractErrorMessage(error));
+          }
+        }
+        if (scheduled.length) {
+          try {
+            await waitForTrackPrecompute(scheduled);
+          } catch (error) {
+            failures.push(extractErrorMessage(error));
+          }
+        }
+        if (failures.length) throw new Error(failures.join(" "));
+      });
     }
 
     runState.currentStepId = "finish";
@@ -2965,13 +3091,6 @@ const runWizard = async (): Promise<void> => {
 
     runState.currentMessage = "Done";
     runState.completed = true;
-    toast.success("Wizard completed");
-    await nextTick();
-    emit("dismissed");
-    requestAnimationFrame(() => {
-      mapManager.scheduleWorkspaceLayoutRefresh();
-      void mapManager.stabilizeInitialViewport({ fit: false });
-    });
   } catch (error) {
     runState.error = extractErrorMessage(error, "Wizard failed");
     runState.completed = false;
@@ -3020,6 +3139,52 @@ onBeforeUnmount(() => {
 .wizard-step-status {
   color: #667085;
   font-size: 13px;
+}
+
+.wizard-conversion-choice {
+  margin: 0;
+}
+
+.wizard-conversion-choice label {
+  display: block;
+  padding: 4px 0;
+  font-size: 14px;
+}
+
+.wizard-outcomes {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.wizard-outcomes li {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  align-items: start;
+  gap: 8px;
+  border-top: 1px solid var(--bs-border-color);
+  padding: 9px 0;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.wizard-outcomes li:last-child {
+  padding-bottom: 0;
+}
+
+.wizard-outcomes i {
+  font-size: 16px;
+}
+
+.wizard-outcomes p {
+  margin: 2px 0 0;
+}
+
+.wizard-outcome-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
 }
 
 .wizard-map-fields,
