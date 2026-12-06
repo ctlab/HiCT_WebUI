@@ -191,30 +191,16 @@
                       <label for="wizard-secondary-map" class="form-label mb-0"
                         >Second map (optional)</label
                       >
-                      <div class="input-group">
-                        <input
-                          id="wizard-secondary-map"
-                          aria-describedby="wizard-secondary-map-help"
-                          class="form-control"
-                          type="text"
-                          readonly
-                          :value="secondarySource.filename || 'None'"
-                        />
-                        <button
-                          class="btn btn-outline-secondary"
-                          @click="openSelector('secondary-matrix')"
-                        >
-                          Browse…
-                        </button>
-                        <button
-                          v-if="secondarySource.filename"
-                          type="button"
-                          class="btn btn-outline-secondary"
-                          @click="clearSecondMap"
-                        >
-                          Clear
-                        </button>
-                      </div>
+                      <WizardOptionalFile
+                        :model-value="secondarySource.filename"
+                        label="second map"
+                        input-id="wizard-secondary-map"
+                        described-by="wizard-secondary-map-help"
+                        empty-text="None"
+                        :disabled="runState.running"
+                        @browse="openSelector('secondary-matrix')"
+                        @update:model-value="clearSecondMap"
+                      />
                       <small id="wizard-secondary-map-help" class="text-muted">
                         Shown on the lower triangle by default, for comparison.
                       </small>
@@ -345,23 +331,13 @@
                         <strong>Primary FASTA</strong>
                       </div>
                       <div class="wizard-card-body">
-                        <div class="input-group">
-                          <input
-                            class="form-control"
-                            type="text"
-                            readonly
-                            :value="
-                              primaryFasta ||
-                              'Optional FASTA for primary source'
-                            "
-                          />
-                          <button
-                            class="btn btn-outline-secondary"
-                            @click="openSelector('primary-fasta')"
-                          >
-                            Browse…
-                          </button>
-                        </div>
+                        <WizardOptionalFile
+                          v-model="primaryFasta"
+                          label="primary FASTA"
+                          empty-text="Optional FASTA for primary source"
+                          :disabled="runState.running"
+                          @browse="openSelector('primary-fasta')"
+                        />
                       </div>
                     </div>
                     <div v-if="requiresSecondarySource" class="wizard-card">
@@ -369,23 +345,13 @@
                         <strong>Secondary FASTA</strong>
                       </div>
                       <div class="wizard-card-body">
-                        <div class="input-group">
-                          <input
-                            class="form-control"
-                            type="text"
-                            readonly
-                            :value="
-                              secondaryFasta ||
-                              'Optional FASTA for secondary source'
-                            "
-                          />
-                          <button
-                            class="btn btn-outline-secondary"
-                            @click="openSelector('secondary-fasta')"
-                          >
-                            Browse…
-                          </button>
-                        </div>
+                        <WizardOptionalFile
+                          v-model="secondaryFasta"
+                          label="secondary FASTA"
+                          empty-text="Optional FASTA for secondary source"
+                          :disabled="runState.running"
+                          @browse="openSelector('secondary-fasta')"
+                        />
                       </div>
                     </div>
                   </div>
@@ -398,32 +364,25 @@
                         <strong>Primary assembly</strong>
                       </div>
                       <div class="wizard-card-body">
-                        <div class="input-group">
-                          <input
-                            class="form-control"
-                            type="text"
-                            readonly
-                            :value="
-                              primaryAgp ||
-                              'Optional .agp or .assembly file for the primary source'
-                            "
-                          />
-                          <button
-                            class="btn btn-outline-secondary"
-                            @click="openSelector('primary-agp')"
-                          >
-                            Browse…
-                          </button>
+                        <WizardOptionalFile
+                          v-model="primaryAgp"
+                          label="primary assembly"
+                          empty-text="Optional .agp or .assembly file for the primary source"
+                          :disabled="runState.running"
+                          @browse="openSelector('primary-agp')"
+                        >
                           <button
                             v-if="
                               primaryAgp?.toLowerCase().endsWith('.assembly')
                             "
+                            type="button"
                             class="btn btn-outline-primary"
+                            :disabled="runState.running"
                             @click="convertAssemblySelectionToAgp('primary')"
                           >
                             Convert to AGP
                           </button>
-                        </div>
+                        </WizardOptionalFile>
                         <small class="text-muted d-block mt-2">
                           HiCT applies the assembly layout after opening the map.
                         </small>
@@ -440,32 +399,25 @@
                         <strong>Secondary assembly</strong>
                       </div>
                       <div class="wizard-card-body">
-                        <div class="input-group">
-                          <input
-                            class="form-control"
-                            type="text"
-                            readonly
-                            :value="
-                              secondaryAgp ||
-                              'Optional .agp or .assembly file for the secondary source'
-                            "
-                          />
-                          <button
-                            class="btn btn-outline-secondary"
-                            @click="openSelector('secondary-agp')"
-                          >
-                            Browse…
-                          </button>
+                        <WizardOptionalFile
+                          v-model="secondaryAgp"
+                          label="secondary assembly"
+                          empty-text="Optional .agp or .assembly file for the secondary source"
+                          :disabled="runState.running"
+                          @browse="openSelector('secondary-agp')"
+                        >
                           <button
                             v-if="
                               secondaryAgp?.toLowerCase().endsWith('.assembly')
                             "
+                            type="button"
                             class="btn btn-outline-primary"
+                            :disabled="runState.running"
                             @click="convertAssemblySelectionToAgp('secondary')"
                           >
                             Convert to AGP
                           </button>
-                        </div>
+                        </WizardOptionalFile>
                         <div
                           v-if="selectedHicSourceCount > 0"
                           class="alert alert-warning mt-3 mb-0"
@@ -843,36 +795,15 @@
                           </div>
                           <div v-if="source.needsBinTable" class="mb-2">
                             <label class="form-label">BED3+ bin table</label>
-                            <div class="input-group">
-                              <input
-                                class="form-control"
-                                type="text"
-                                readonly
-                                :value="
-                                  source.draft.binTableFilename ||
-                                  'Auto-detect same-stem .bed when possible'
-                                "
-                              />
-                              <button
-                                class="btn btn-outline-secondary"
-                                @click="
-                                  openSelector(
-                                    source.role === 'primary'
-                                      ? 'primary-bin-table'
-                                      : 'secondary-bin-table'
-                                  )
-                                "
-                              >
-                                Browse…
-                              </button>
-                              <button
-                                class="btn btn-outline-danger"
-                                :disabled="!source.draft.binTableFilename"
-                                @click="source.draft.binTableFilename = ''"
-                              >
-                                Clear
-                              </button>
-                            </div>
+                            <WizardOptionalFile
+                              v-model="source.draft.binTableFilename"
+                              label="BED3+ bin table"
+                              empty-text="Auto-detect same-stem .bed when possible"
+                              :disabled="runState.running"
+                              @browse="openSelector(
+                                source.role === 'primary' ? 'primary-bin-table' : 'secondary-bin-table'
+                              )"
+                            />
                             <small class="text-muted">
                               Hi-C Pro .matrix requires the matching bin BED.
                               Generic COO can auto-generate a synthetic 1 bp bin
@@ -982,14 +913,24 @@
                     >
                       <h6 class="mb-0">1D tracks</h6>
                       <button
+                        ref="addTracksButton"
+                        type="button"
                         class="btn btn-outline-primary btn-sm"
+                        :disabled="runState.running"
                         @click="openSelector('track')"
                       >
                         Add tracks…
                       </button>
                     </div>
-                    <div v-for="skipped in skippedTracks" :key="skipped.filename" class="alert alert-warning py-2">
-                      <strong>{{ shortFilename(skipped.filename) }}</strong><br>{{ skipped.message }}
+                    <div v-for="skipped in skippedTracks" :key="skipped.filename"
+                      class="alert alert-warning py-2 d-flex justify-content-between align-items-start gap-3">
+                      <div><strong>{{ shortFilename(skipped.filename) }}</strong><br>{{ skipped.message }}</div>
+                      <button type="button" class="btn btn-outline-secondary btn-sm"
+                        :aria-label="`Remove ${shortFilename(skipped.filename)}`"
+                        title="Don't use this file" :disabled="runState.running"
+                        @click="removeTrack(skipped.filename)">
+                        <span aria-hidden="true">×</span>
+                      </button>
                     </div>
                     <div
                       v-if="selectedTracks.length === 0"
@@ -1033,10 +974,14 @@
                             </small>
                           </div>
                           <button
-                            class="btn btn-outline-danger btn-sm"
+                            type="button"
+                            class="btn btn-outline-secondary btn-sm"
+                            :aria-label="`Remove ${track.displayName || shortFilename(track.filename)}`"
+                            title="Don't use this file"
+                            :disabled="runState.running"
                             @click="removeTrack(track.filename)"
                           >
-                            Remove
+                            <span aria-hidden="true">×</span>
                           </button>
                         </div>
                         <div class="row g-2 mt-2">
@@ -1406,6 +1351,7 @@ import { extractErrorMessage } from "@/app/core/net/api/errorMessage";
 import { useEscDismissableDialog } from "@/app/ui/escapeDialogRegistry";
 import { trackFileType } from "../tracks/trackFiles";
 import UniversalFileSelector from "./UniversalFileSelector.vue";
+import WizardOptionalFile from "./WizardOptionalFile.vue";
 
 type WizardStepId =
   | "view-mode"
@@ -1495,6 +1441,7 @@ const emit = defineEmits<{
 }>();
 
 const rootElement = ref<HTMLElement | null>(null);
+const addTracksButton = ref<HTMLButtonElement | null>(null);
 useModalFocus(rootElement);
 
 const props = defineProps<{
@@ -2512,6 +2459,8 @@ const removeTrack = (filename: string): void => {
   selectedTracks.value = selectedTracks.value.filter(
     (track) => track.filename !== filename
   );
+  skippedTracks.value = skippedTracks.value.filter((track) => track.filename !== filename);
+  addTracksButton.value?.focus();
 };
 
 const onSelectorPicked = async (filename: string): Promise<void> => {
@@ -2584,7 +2533,8 @@ const onSelectorPickedMany = async (filenames: string[]): Promise<void> => {
 const convertAssemblySelectionToAgp = async (
   source: "primary" | "secondary"
 ): Promise<void> => {
-  const filename = source === "primary" ? primaryAgp.value : secondaryAgp.value;
+  const agp = source === "primary" ? primaryAgp : secondaryAgp;
+  const filename = agp.value;
   if (!filename.toLowerCase().endsWith(".assembly")) {
     return;
   }
@@ -2609,11 +2559,7 @@ const convertAssemblySelectionToAgp = async (
     reportFailure("Convert assembly to AGP", error);
     return;
   }
-  if (source === "primary") {
-    primaryAgp.value = result.outputFilename;
-  } else {
-    secondaryAgp.value = result.outputFilename;
-  }
+  if (agp.value === filename && !runState.running) agp.value = result.outputFilename;
   toast.success(`Created ${result.outputFilename}`);
 };
 
