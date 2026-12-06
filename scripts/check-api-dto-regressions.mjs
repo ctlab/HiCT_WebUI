@@ -598,6 +598,14 @@ for (const policy of [
   assert.equal(payload.agpFilename, "layout.agp");
   assert.equal(payload.missingComponentsPolicy, policy);
 }
+const agpCheckRequest = new requestClasses.CheckAGPRequest({ agpFilename: "layout.agp", source: "SECONDARY" });
+assert.equal(agpCheckRequest.requestPath, "/check_agp");
+assert.deepEqual(HiCTAPIRequestDTO.toDTOClass(agpCheckRequest).toDTO(), { agpFilename: "layout.agp", source: "SECONDARY" });
+const reviewedAgp = HiCTAPIRequestDTO.toDTOClass(new requestClasses.LoadAGPRequest({
+  agpFilename: "layout.agp", checkedSha256: "e".repeat(64), skipProblemLines: true,
+})).toDTO();
+assert.equal(reviewedAgp.checkedSha256, "e".repeat(64));
+assert.equal(reviewedAgp.skipProblemLines, true);
 for (const name of ["GetAGPForAssemblyRequest", "GetFastaForAssemblyRequest"]) {
   assert.equal(
     HiCTAPIRequestDTO.toDTOClass(new requestClasses[name]()).toDTO()

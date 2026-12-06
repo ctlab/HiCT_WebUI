@@ -21,6 +21,7 @@
 
 <template>
   <AGPImportChoiceModal />
+  <AGPCheckModal />
   <ConfirmActionDialog
     v-if="confirmation"
     v-bind="confirmation"
@@ -528,6 +529,7 @@ import { StartConversionJobRequest } from "@/app/core/net/api/request";
 import { LoadAGPRequest } from "@/app/core/net/api/request";
 import { LinkFASTARequest } from "@/app/core/net/api/request";
 import AGPImportChoiceModal from "@/app/ui/components/upper_ribbon/AGPImportChoiceModal.vue";
+import AGPCheckModal from "@/app/ui/components/upper_ribbon/AGPCheckModal.vue";
 import NotificationCenterModal from "@/app/ui/components/notifications/NotificationCenterModal.vue";
 import type { WizardPrefill } from "@/app/ui/components/upper_ribbon/wizardPrefill";
 
@@ -1629,7 +1631,8 @@ async function openFastaOnly(result: FastaOnlyStatus): Promise<void> {
         new LoadAGPRequest({
           agpFilename: result.agpFilename,
           missingComponentsPolicy: "EXCLUDE",
-        })
+        }),
+        { interactiveCheck: false }
       );
     }
     // The assembly as built from the FASTA is the starting point, not an edit.

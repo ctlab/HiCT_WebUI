@@ -58,6 +58,7 @@ import {
   MoveSelectionRangeRequest,
   ListAGPFilesRequest,
   LoadAGPRequest,
+  CheckAGPRequest,
   ApplyJuiceboxAssemblyRequest,
   OpenProgressRequest,
   OpenSecondarySourceRequest,
@@ -334,6 +335,8 @@ abstract class HiCTAPIRequestDTO<
         return new ListAGPFilesRequestDTO(entity);
       case entity instanceof LoadAGPRequest:
         return new LoadAGPRequestDTO(entity as LoadAGPRequest);
+      case entity instanceof CheckAGPRequest:
+        return new CheckAGPRequestDTO(entity as CheckAGPRequest);
       case entity instanceof ApplyJuiceboxAssemblyRequest:
         return new ApplyJuiceboxAssemblyRequestDTO(
           entity as ApplyJuiceboxAssemblyRequest
@@ -913,7 +916,15 @@ class LoadAGPRequestDTO extends HiCTAPIRequestDTO<LoadAGPRequest> {
       agpFilename: this.entity.options.agpFilename,
       source: this.entity.options.source,
       missingComponentsPolicy: this.entity.options.missingComponentsPolicy,
+      skipProblemLines: this.entity.options.skipProblemLines,
+      checkedSha256: this.entity.options.checkedSha256,
     };
+  }
+}
+
+class CheckAGPRequestDTO extends HiCTAPIRequestDTO<CheckAGPRequest> {
+  toDTO(): Record<string, unknown> {
+    return { agpFilename: this.entity.options.agpFilename, source: this.entity.options.source };
   }
 }
 

@@ -30,6 +30,9 @@ import {
 import {
   chooseMissingComponents,
   AgpImportCancelledError,
+  AgpReviewCancelledError,
+  reviewAgp,
+  type AgpCheckReport,
 } from "../agpImportChoice";
 import axios, { type AxiosRequestConfig, type AxiosResponse } from "axios";
 import type { WorkspaceState } from "@/app/core/mapmanagers/WorkspaceState";
@@ -86,6 +89,7 @@ import {
   CleanupProcessedStorageRequest,
   type ProcessedStorageAction,
   LoadAGPRequest,
+  CheckAGPRequest,
   MoveSelectionRangeRequest,
   OpenFileRequest,
   ReverseSelectionRangeRequest,
@@ -2442,9 +2446,23 @@ class RequestManager {
 
   public async loadAGP(
     request: LoadAGPRequest,
-    options: { updateAssemblyState?: boolean } = {}
+    options: { updateAssemblyState?: boolean; interactiveCheck?: boolean } = {}
   ): Promise<AssemblyInfo> {
     try {
+      if (options.interactiveCheck !== false) {
+        const { agpFilename, source } = request.options;
+        const preflight = await this.sendRequest(new CheckAGPRequest({ agpFilename, source }));
+        const check = preflight.data.agpCheck as AgpCheckReport;
+        if (check.warningCount || check.errorCount || !check.canApply) {
+          const choice = await reviewAgp(check);
+          if (choice !== "apply") throw new AgpReviewCancelledError(check, choice === "replace");
+        }
+        request = new LoadAGPRequest({
+          ...request.options,
+          checkedSha256: check.sha256,
+          skipProblemLines: check.problemLineCount > 0 || undefined,
+        });
+      }
       let response = await this.sendRequest(request);
       if (response.data.requiresMissingComponentsChoice === true) {
         const policy = await chooseMissingComponents(

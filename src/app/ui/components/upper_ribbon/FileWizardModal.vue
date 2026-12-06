@@ -66,7 +66,7 @@
                   <strong>{{ outcome.id.startsWith("track-") && outcome.filename ? shortFilename(outcome.filename) : outcome.label }}</strong>
                   <p v-if="outcome.status === 'failed'">{{ outcome.message }}</p>
                   <p v-else-if="outcome.status === 'skipped'" class="text-muted small">
-                    {{ outcome.id.startsWith("track-skipped-") ? outcome.message : "Skipped" }}
+                    {{ outcome.id.startsWith("track-skipped-") || (outcome.label === "AGP" && outcome.message) ? outcome.message : "Skipped" }}
                   </p>
                   <p v-else-if="outcome.message || (outcome.filename && !outcome.id.startsWith('track-'))" class="text-muted small">
                     {{ outcome.message || shortFilename(outcome.filename) }}
@@ -1348,6 +1348,7 @@ import { hictkCitation } from "@/app/core/attribution";
 import DoiCitation from "@/app/ui/components/common/DoiCitation.vue";
 import type { WizardPrefill } from "./wizardPrefill";
 import { extractErrorMessage } from "@/app/core/net/api/errorMessage";
+import { AgpReviewCancelledError } from "@/app/core/net/agpImportChoice";
 import { useEscDismissableDialog } from "@/app/ui/escapeDialogRegistry";
 import { trackFileType } from "../tracks/trackFiles";
 import UniversalFileSelector from "./UniversalFileSelector.vue";
@@ -2359,7 +2360,11 @@ const openSelector = (kind: SelectorKind): void => {
   selectorState.predicate = isAssemblyLayoutFilename;
 };
 
+let pendingAgpReplacement: ((filename: string | null) => void) | undefined;
+
 const closeSelector = (): void => {
+  pendingAgpReplacement?.(null);
+  pendingAgpReplacement = undefined;
   recoveryOutcomeId.value = null;
   selectorState.kind = null;
   selectorState.title = "";
@@ -2466,7 +2471,13 @@ const removeTrack = (filename: string): void => {
 const onSelectorPicked = async (filename: string): Promise<void> => {
   const kind = selectorState.kind;
   const recovery = outcomes.value.find((outcome) => outcome.id === recoveryOutcomeId.value);
+  const replacement = pendingAgpReplacement;
+  pendingAgpReplacement = undefined;
   closeSelector();
+  if (replacement) {
+    replacement(filename || null);
+    return;
+  }
   if (!kind || !filename) {
     return;
   }
@@ -2599,15 +2610,38 @@ function recordOutcome(id: string, label: string, filename: string, message = ""
 async function settleOptionalOutcome(outcome: WizardOutcome, action: WizardAction): Promise<void> {
   outcome.status = "running";
   outcome.message = "";
-  try {
-    outcome.message = await action(outcome.filename) || "";
-    outcome.status = "succeeded";
-  } catch (error) {
-    const reason = extractErrorMessage(error);
-    outcome.message = outcome.label === "AGP"
-      ? `${shortFilename(outcome.filename)} could not be applied. ${reason}`
-      : reason;
-    outcome.status = "failed";
+  while (true) {
+    try {
+      outcome.message = await action(outcome.filename) || "";
+      outcome.status = "succeeded";
+      return;
+    } catch (error) {
+      if (error instanceof AgpReviewCancelledError) {
+        if (error.chooseAnotherFile && outcome.selector) {
+          const selector = outcome.selector;
+          const replacement = await new Promise<string | null>((resolve) => {
+            pendingAgpReplacement = resolve;
+            openSelector(selector);
+          });
+          if (replacement) {
+            outcome.filename = replacement;
+            runState.currentMessage = shortFilename(replacement);
+            continue;
+          }
+        }
+        if (error.report.objectsAreMapContigs || (error.report.canApply && !error.report.errorCount)) {
+          outcome.status = "skipped";
+          outcome.message = error.message;
+          return;
+        }
+      }
+      const reason = extractErrorMessage(error);
+      outcome.message = outcome.label === "AGP"
+        ? `${shortFilename(outcome.filename)} could not be applied. ${reason}`
+        : reason;
+      outcome.status = "failed";
+      return;
+    }
   }
 }
 
@@ -3080,6 +3114,8 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   disposed = true;
+  pendingAgpReplacement?.(null);
+  pendingAgpReplacement = undefined;
   if (conversionLogRenderTimer !== null) {
     window.clearTimeout(conversionLogRenderTimer);
     conversionLogRenderTimer = null;

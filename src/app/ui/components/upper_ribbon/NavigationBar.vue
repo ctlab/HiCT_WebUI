@@ -1664,7 +1664,7 @@ import {
   pickSessionFile,
 } from "@/app/core/export/FileSave";
 import { writeCoordinateFile } from "@/app/core/export/CoordinateFileExport";
-import { AgpImportCancelledError } from "@/app/core/net/agpImportChoice";
+import { AgpImportCancelledError, AgpReviewCancelledError } from "@/app/core/net/agpImportChoice";
 import type { NetworkManager } from "@/app/core/net/NetworkManager.js";
 import { marked } from "marked";
 import {
@@ -2862,6 +2862,12 @@ function openAGP(filename: string) {
       toast.message("Assembly loaded from AGP file " + filename);
     })
     .catch((e) => {
+      if (e instanceof AgpReviewCancelledError) {
+        openingAGPFile.value = e.chooseAnotherFile;
+        openingFile.value = false;
+        errorMessage.value = null;
+        return;
+      }
       if (e instanceof AgpImportCancelledError) {
         openingAGPFile.value = false;
         openingFile.value = false;

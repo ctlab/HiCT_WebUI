@@ -795,11 +795,21 @@ class LoadAGPRequest implements HiCTAPIRequest {
     public readonly options: {
       readonly agpFilename: string;
       readonly source?: "PRIMARY" | "SECONDARY";
+      readonly skipProblemLines?: boolean;
+      readonly checkedSha256?: string;
       readonly missingComponentsPolicy?:
         | "APPEND_UNPLACED"
         | "EXCLUDE"
         | "SCAFFOLDED_ONLY";
     }
+  ) {}
+}
+
+class CheckAGPRequest implements HiCTAPIRequest {
+  requestPath = "/check_agp";
+
+  public constructor(
+    public readonly options: { readonly agpFilename: string; readonly source?: "PRIMARY" | "SECONDARY" }
   ) {}
 }
 
@@ -1143,6 +1153,7 @@ export {
   MoveSelectionRangeRequest,
   ListAGPFilesRequest,
   LoadAGPRequest,
+  CheckAGPRequest,
   ApplyJuiceboxAssemblyRequest,
   OpenProgressRequest,
   OpenSecondarySourceRequest,
