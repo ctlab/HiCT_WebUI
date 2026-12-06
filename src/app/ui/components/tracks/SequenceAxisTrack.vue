@@ -578,6 +578,7 @@ let inFlight:
       promise: Promise<Region[]>;
     }
   | undefined;
+let sequenceEpoch = 0;
 function abortInFlight() {
   inFlight?.controller.abort();
   inFlight = undefined;
@@ -588,6 +589,9 @@ function abortInFlight() {
  */
 function onSequenceInvalidated() {
   if (disposed) return;
+  ++sequenceEpoch;
+  ++generation;
+  window.clearTimeout(timer);
   cancelGesture();
   clearMeasurement();
   contextMenu.value = null;
@@ -595,8 +599,22 @@ function onSequenceInvalidated() {
   abortInFlight();
   renderedBases = [];
   renderedBoundaries = [];
+  clearSequencePaint();
   lastFailure = "";
   schedule();
+}
+function clearSequencePaint() {
+  const target = canvas.value;
+  if (!target) return;
+  delete target.dataset.bases;
+  delete target.dataset.firstBp;
+  delete target.dataset.sequenceRevision;
+  const context = target.getContext("2d");
+  if (!context) return;
+  context.save();
+  context.resetTransform();
+  context.clearRect(0, 0, target.width, target.height);
+  context.restore();
 }
 let frame: number | undefined;
 function cancelScheduledFrame() {
@@ -747,9 +765,11 @@ async function render(id: number, allowFetch = true) {
     return;
   }
   const api = manager.networkManager.requestManager;
+  const epoch = sequenceEpoch;
+  const revision = api.sequenceRevision;
   const key = JSON.stringify([
     api.history.applied,
-    api.sequenceRevision,
+    revision,
     manager.getOptions().filename,
     compact,
   ]);
@@ -804,6 +824,7 @@ async function render(id: number, allowFetch = true) {
       }
       const fetched = flight;
       response = await fetched.promise;
+      if (epoch !== sequenceEpoch || manager.isDisposed) return;
       if (!response.length || response.some(region => !region.linked)) {
         if (id === generation) setVisible(false);
         return;
@@ -992,6 +1013,7 @@ async function render(id: number, allowFetch = true) {
     target.dataset.firstBp = renderedBases.length
       ? String(renderedBases[0].bp)
       : "";
+    target.dataset.sequenceRevision = String(revision);
     updateMeasurementBounds();
   } catch (error) {
     if (id === generation) {
@@ -1012,10 +1034,12 @@ watch(
     cancelGesture();
     dragging.value = false;
     clearBaseMetadata();
+    clearSequencePaint();
     defaultGap = undefined;
     repeatSupported.value = false;
     unregisterExportRenderer?.();
     unregisterExportRenderer = undefined;
+    ++sequenceEpoch;
     ++generation;
     window.clearTimeout(timer);
     cancelScheduledFrame();
