@@ -76,7 +76,8 @@
               {{ formatBytes(job.details.completedBytes)
               }}<template v-if="Number(job.details.totalBytes) > 0">
                 of {{ formatBytes(job.details.totalBytes!) }}</template
-              ><template v-else> downloaded · total size unknown</template
+              ><template v-else-if="job.kind === 'example_download'"> downloaded · total size unknown</template
+              ><template v-else> processed</template
               ><template
                 v-if="
                   job.progress != null && Number(job.details.totalBytes) > 0
@@ -142,6 +143,14 @@
                     ? "Retry in Examples…"
                     : "Resume in Examples…"
                 }}
+              </button>
+              <button
+                v-if="job.canCancel && job.message === 'Not responding' && !keepWaiting.has(job.id)"
+                type="button"
+                class="btn btn-sm btn-outline-secondary"
+                @click="keepWaiting.add(job.id)"
+              >
+                Keep waiting
               </button>
               <button
                 v-if="job.canCancel"
@@ -221,6 +230,8 @@ function errorSummary(job: BackgroundJob): string {
   if (job.kind === "remote_blast")
     return "NCBI search could not finish. Check Error details and submit a new search when ready.";
   const message = job.error?.trim() ?? "";
+  const technical = message.indexOf("\nTechnical detail:");
+  if (technical > 0) return message.slice(0, technical).trim();
   if (
     message.length <= 200 &&
     !/[\r\n]/.test(message) &&
@@ -232,6 +243,7 @@ function errorSummary(job: BackgroundJob): string {
     : "This job could not finish.";
 }
 const cancelling = ref(new Set<string>());
+const keepWaiting = ref(new Set<string>());
 const activeCount = computed(
   () => jobs.value.filter((job) => job.canCancel).length
 );
@@ -246,6 +258,7 @@ const labels: Record<string, string> = {
   repeat_period: "Repeat measurement",
   track_open: "Add track",
   track_precompute: "Track precompute",
+  fasta_index: "Index FASTA",
   coverage: "Coverage",
   fasta_only: "FASTA assembly",
   example_download: "Example download",
@@ -294,6 +307,9 @@ async function refresh(): Promise<void> {
     for (const id of cancelling.value)
       if (!next.some((job) => job.id === id && job.canCancel))
         cancelling.value.delete(id);
+    for (const id of keepWaiting.value)
+      if (!next.some((job) => job.id === id && job.canCancel && job.message === "Not responding"))
+        keepWaiting.value.delete(id);
     const requested = ui.autoOpenJobId
       ? next.find((job) => job.id === ui.autoOpenJobId)
       : undefined;
@@ -374,6 +390,7 @@ watch(
   () => {
     ++generation;
     jobs.value = [];
+    keepWaiting.value.clear();
     conversionLogs.value = {};
     ui.closedConverterJobs.clear();
     ui.dismiss();
