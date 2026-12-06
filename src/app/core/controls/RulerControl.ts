@@ -81,6 +81,7 @@ class RulerControl extends Control {
   protected readonly contigDimensionHolder: ContigDimensionHolder;
   protected readonly tooltip: HTMLDivElement;
   private layout?: RulerLayout;
+  private paintedState?: readonly unknown[];
   private readonly sizeObserver?: ResizeObserver;
 
   protected readonly mapBackgroundColor: Ref<ColorTranslator>;
@@ -189,7 +190,13 @@ class RulerControl extends Control {
     );
     this.canvas.addEventListener("mouseleave", () => this.hideRulerTooltip());
     this.canvas.addEventListener("contextmenu", this.onContextMenu);
+    document.fonts.addEventListener("loadingdone", this.repaintForFonts);
   }
+
+  private readonly repaintForFonts = () => {
+    this.paintedState = undefined;
+    this.viewAndLayersManager.scheduleRulerRender();
+  };
 
   /** Hands the position under the pointer to the workspace, which owns the menu UI. */
   private readonly onContextMenu = (event: MouseEvent): void => {
@@ -214,12 +221,6 @@ class RulerControl extends Control {
     const [width, height] = this.canvasSize;
     if (this.canvas.width !== width) this.canvas.width = width;
     if (this.canvas.height !== height) this.canvas.height = height;
-    const context = this.canvas.getContext("2d");
-    if (!context) return;
-
-    context.clearRect(0, 0, this.canvas.width, this.canvas.height);
-    this.layout = undefined;
-
     const mapView = map.getView();
 
     const resolutionDescriptor =
@@ -237,12 +238,14 @@ class RulerControl extends Control {
       pixelResolution === undefined ||
       !Number.isFinite(pixelResolution)
     ) {
+      this.clearRuler();
       return;
     }
     const extent = mapView.calculateExtent(mapSize);
     const targetProjection = activeHiCLayer.getSource()?.getProjection();
 
     if (!targetProjection) {
+      this.clearRuler();
       return;
     }
 
@@ -250,6 +253,7 @@ class RulerControl extends Control {
       resolutionDescriptor.bpResolution
     );
     if (!ps) {
+      this.clearRuler();
       return;
     }
     const pixelMapSize = ps[ps.length - 1];
@@ -298,6 +302,7 @@ class RulerControl extends Control {
       !Number.isFinite(visibleMapBoxExtentPixel.top) ||
       !Number.isFinite(visibleMapBoxExtentPixel.bottom)
     ) {
+      this.clearRuler();
       return;
     }
 
@@ -311,6 +316,7 @@ class RulerControl extends Control {
       scopePixelBounds,
     });
     if (!scopedVisibleExtentPixel) {
+      this.clearRuler();
       return;
     }
 
@@ -344,6 +350,21 @@ class RulerControl extends Control {
     const mapStartScreen = horizontal
       ? mapBoxPixelCoordinates.left
       : mapBoxPixelCoordinates.top;
+    // Tile, move-end and view notifications can schedule the same ruler
+    // twice. Compare the actual axis geometry and the assembly snapshots.
+    const state = [
+      width, height, axisStart, axisEnd, mapStartScreen, fraction1,
+      resolutionDescriptor.bpResolution, ps, this.contigDimensionHolder.prefix_sum_bp,
+      this.contigDimensionHolder.contigDescriptors, this.mapManager.scaffoldHolder.scaffoldTable,
+      this.rulerCoordinateMode.value, this.mapBackgroundColor.value.L <= 55,
+    ];
+    const previous = this.paintedState;
+    if (previous && state.every((value, index) => value === previous[index])) return;
+
+    const context = this.canvas.getContext("2d");
+    if (!context) return;
+    context.clearRect(0, 0, width, height);
+    this.paintedState = state;
     const { mainStroke } = this.getRulerStrokeColors();
     context.strokeStyle = mainStroke;
     context.lineWidth = 1;
@@ -373,6 +394,14 @@ class RulerControl extends Control {
       axisEnd
     );
     this.drawEntityBands(context, this.layout);
+  }
+
+  private clearRuler(): void {
+    if (this.layout) {
+      this.canvas.getContext("2d")?.clearRect(0, 0, this.canvas.width, this.canvas.height);
+    }
+    this.layout = undefined;
+    this.paintedState = undefined;
   }
 
   private showRulerTooltip(event: MouseEvent): void {
@@ -429,6 +458,7 @@ class RulerControl extends Control {
   protected override disposeInternal(): void {
     this.sizeObserver?.disconnect();
     this.canvas.removeEventListener("contextmenu", this.onContextMenu);
+    document.fonts.removeEventListener("loadingdone", this.repaintForFonts);
     this.tooltip.remove();
     super.disposeInternal();
   }
