@@ -2727,6 +2727,7 @@ const ensureOpenedFilename = async (source: SourceDraft): Promise<string> => {
     isHictkLoadFilename(source.filename)
   );
   let weightFailure = false;
+  let weightToolUnavailable = false;
   const started = await props.networkManager.requestManager.startConversionJob(
     new StartConversionJobRequest({
       filename: source.filename,
@@ -2750,15 +2751,21 @@ const ensureOpenedFilename = async (source: SourceDraft): Promise<string> => {
       runState.currentMessage = job.currentStageLabel || job.status;
       weightFailure ||= balancesWeights && job.logs.some(line =>
         line.includes("hictk balance failed for resolution") || line.includes("ICE produced no usable weights"));
+      weightToolUnavailable ||= balancesWeights && job.logs.some(line =>
+        line.includes("hictk Cooler import preparation is enabled but hictk is unavailable"));
     }
   );
   runState.savedConversion = true;
   recordOutcome(conversionId, conversionLabel, finishedJob.outputFilename);
-  if (balancesWeights) recordOutcome(
-    `${conversionId}-weights`, "Weights", "",
-    weightFailure ? "Some resolutions could not be balanced. The map was saved, and those resolutions show raw contacts." : "",
-    weightFailure ? "failed" : "succeeded",
-  );
+  if (balancesWeights) {
+    const weightMessage = weightToolUnavailable
+      ? "hictk was unavailable. The map was saved with any existing weights. Resolutions without weights show raw contacts."
+      : weightFailure
+        ? "Some resolutions could not be balanced. The map was saved, and those resolutions show raw contacts."
+        : "";
+    recordOutcome(`${conversionId}-weights`, "Weights", "", weightMessage,
+      weightMessage ? "failed" : "succeeded");
+  }
   return finishedJob.outputFilename;
 };
 
@@ -3060,6 +3067,9 @@ const runWizard = async (): Promise<void> => {
     for (const [index, skipped] of skippedTracks.value.entries()) {
       recordOutcome(`track-skipped-${index}`, "", skipped.filename, skipped.message, "skipped");
     }
+    // The summary lists the files first, then the optional preparation steps.
+    const weightRows = outcomes.value.filter(row => row.id.endsWith("-weights"));
+    outcomes.value = outcomes.value.filter(row => !row.id.endsWith("-weights")).concat(weightRows);
 
     if (precomputeTracks.value && openedTrackIds.length > 0) {
       await runOptional("track-precompute", "1D track preparation", "", "track-precompute", async () => {
