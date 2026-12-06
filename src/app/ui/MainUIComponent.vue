@@ -2199,31 +2199,40 @@ async function resolveRequiredHiCTSessionFilename(
   );
 }
 
-/** Opens a v3 session. The server prepares everything first, so a rejected file leaves the open map untouched. */
-/** The saved map used square-root coverage, which is computed from the matrix and not stored. */
+/** Recreate the coverage required by the restored map or one of its saved tracks. */
 async function restoreCoverageNormalization(
-  source: NormalizationSource
+  source: NormalizationSource,
+  selectForMap: boolean
 ): Promise<void> {
   const requests = networkManager.requestManager;
+  const manager = mapManager.value;
   const label = source === "PRIMARY" ? "Primary" : "Secondary";
   sessionBusy.value = `Restoring square-root coverage for ${label}…`;
-  const outcome = await prepareCoverage(
-    requests,
-    (status) => {
-      sessionBusy.value = `Restoring square-root coverage for ${label}: ${Math.round(
-        status.progress * 100
-      )}%`;
-    },
-    { source }
-  );
   try {
-    if (!outcome.ok) throw new Error(outcome.message);
-    await requests.selectNormalizationWeights("SQRT_COVERAGE", source);
-    await mapManager.value?.reloadTilesFromBackend();
+    const current = await requests.coverageNormalizationStatus(source);
+    if (!current.prepared) {
+      const outcome = await prepareCoverage(
+        requests,
+        (status) => {
+          sessionBusy.value = `Restoring square-root coverage for ${label}: ${Math.round(
+            status.progress * 100
+          )}%`;
+        },
+        { source, start: current.state !== "RUNNING", shouldStop: () => manager !== mapManager.value }
+      );
+      if (!outcome.ok) throw new Error(outcome.message);
+    }
+    if (selectForMap) {
+      await requests.selectNormalizationWeights("SQRT_COVERAGE", source);
+      await manager?.reloadTilesFromBackend();
+    }
+    await manager?.linearTrackManager.clearCachesAndRender();
   } catch (error) {
     console.debug("Square-root coverage was not restored", error);
     toast.message(
-      `Square-root coverage could not be restored for ${label}. That source uses weights from the file.`,
+      selectForMap
+        ? `Square-root coverage could not be restored for ${label}. That source uses weights from the file.`
+        : `Square-root coverage could not be restored for the ${label.toLowerCase()} map's track. Try preparing it from the map's normalization menu.`,
       { duration: 10000 }
     );
   }
@@ -2325,8 +2334,12 @@ async function restoreCompleteSession(
       PRIMARY: client.normalizationWeights,
     };
     for (const source of ["PRIMARY", "SECONDARY"] as const) {
-      if (normalization[source] === "SQRT_COVERAGE")
-        await restoreCoverageNormalization(source);
+      const selectForMap = normalization[source] === "SQRT_COVERAGE";
+      const hasCoverageTrack = restored.tracks?.some((track) =>
+        track.type === "COOLER_WEIGHTS" && track.sourceFile === `__internal__/cooler_weights/${source}/SQRT_COVERAGE`
+      );
+      if (selectForMap || hasCoverageTrack)
+        await restoreCoverageNormalization(source, selectForMap);
     }
     toast.success(
       "Session restored. Undo history starts from the restored assembly.",

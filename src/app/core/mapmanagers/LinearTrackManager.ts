@@ -1332,7 +1332,7 @@ class LinearTrackManager {
         return;
       }
       if (
-        response.tracks.some((track) => track.statusMessage) &&
+        response.tracks.some((track) => track.statusMessage && track.type !== "COOLER_WEIGHTS") &&
         this.pendingRefreshTimer === null
       ) {
         this.pendingRefreshTimer = window.setTimeout(() => {
