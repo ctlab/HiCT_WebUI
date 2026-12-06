@@ -81,6 +81,7 @@ class RulerControl extends Control {
   protected readonly contigDimensionHolder: ContigDimensionHolder;
   protected readonly tooltip: HTMLDivElement;
   private layout?: RulerLayout;
+  private readonly sizeObserver?: ResizeObserver;
 
   protected readonly mapBackgroundColor: Ref<ColorTranslator>;
   protected readonly rulerCoordinateMode: Ref<"global" | "contig" | "scaffold">;
@@ -113,6 +114,7 @@ class RulerControl extends Control {
       display: "none",
     });
     let canvasSize: number[];
+    let resizeTarget: HTMLElement | null = null;
 
     if (opt_options.target) {
       const parent =
@@ -123,14 +125,14 @@ class RulerControl extends Control {
       if (parent) {
         parent.appendChild(canvas);
         parent.style.position ||= "relative";
+        resizeTarget = parent;
       } else {
         throw new Error(
           "Cannot find parent element for RulerControl with target " +
             opt_options.target
         );
       }
-      const dim = parent.getBoundingClientRect();
-      canvasSize = [Math.floor(dim.width), Math.floor(dim.height)];
+      canvasSize = [Math.max(1, parent.clientWidth), Math.max(1, parent.clientHeight)];
     } else {
       const mapSize = opt_options.mapManager.getMap().getSize() as [
         number,
@@ -168,6 +170,20 @@ class RulerControl extends Control {
     this.rulerCoordinateMode = rulerCoordinateMode;
 
     this.canvasSize = canvasSize;
+    if (resizeTarget) {
+      const parent = resizeTarget;
+      // Use the resize notification to measure the ruler container. Reading
+      // its dimensions while the map is painting can force a synchronous layout.
+      this.sizeObserver = new ResizeObserver(() => {
+        const width = Math.max(1, parent.clientWidth);
+        const height = Math.max(1, parent.clientHeight);
+        if (canvasSize[0] === width && canvasSize[1] === height) return;
+        canvasSize[0] = width;
+        canvasSize[1] = height;
+        this.viewAndLayersManager.scheduleRulerRender();
+      });
+      this.sizeObserver.observe(parent);
+    }
     this.canvas.addEventListener("mousemove", (event) =>
       this.showRulerTooltip(event)
     );
@@ -194,15 +210,8 @@ class RulerControl extends Control {
   };
 
   render(mapEvent: MapEvent) {
-    //this.updateCanvasSize();
     const map = mapEvent.map;
-    const parent = this.canvas.parentElement;
-    const width = parent
-      ? Math.max(1, Math.floor(parent.clientWidth))
-      : this.canvasSize[0];
-    const height = parent
-      ? Math.max(1, Math.floor(parent.clientHeight))
-      : this.canvasSize[1];
+    const [width, height] = this.canvasSize;
     if (this.canvas.width !== width) this.canvas.width = width;
     if (this.canvas.height !== height) this.canvas.height = height;
     const context = this.canvas.getContext("2d");
@@ -366,27 +375,6 @@ class RulerControl extends Control {
     this.drawEntityBands(context, this.layout);
   }
 
-  private updateCanvasSize(): void {
-    const parent = this.canvas.parentElement;
-    if (parent) {
-      const dim = parent.getBoundingClientRect();
-      const newWidth = Math.max(1, Math.floor(dim.width));
-      const newHeight = Math.max(1, Math.floor(dim.height));
-      this.canvasSize[0] = newWidth;
-      this.canvasSize[1] = newHeight;
-      return;
-    }
-    const mapSize = this.mapManager.getMap().getSize() as [number, number];
-    if (!mapSize) return;
-    if (this.direction === "vertical") {
-      this.canvasSize[0] = DEFAULT_CANVAS_SIZE;
-      this.canvasSize[1] = mapSize[1];
-    } else {
-      this.canvasSize[0] = mapSize[0];
-      this.canvasSize[1] = DEFAULT_CANVAS_SIZE;
-    }
-  }
-
   private showRulerTooltip(event: MouseEvent): void {
     const horizontal = this.direction === "horizontal";
     const axis = horizontal ? event.offsetX : event.offsetY;
@@ -439,6 +427,7 @@ class RulerControl extends Control {
   }
 
   protected override disposeInternal(): void {
+    this.sizeObserver?.disconnect();
     this.canvas.removeEventListener("contextmenu", this.onContextMenu);
     this.tooltip.remove();
     super.disposeInternal();
