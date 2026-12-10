@@ -1302,3 +1302,8 @@ for (const [options, path, body] of [
 assert.deepEqual(HiCTAPIRequestDTO.toDTOClass(new requestClasses.CloseFileRequest(true)).toDTO(), { discardAutosave: true });
 assert.deepEqual(HiCTAPIRequestDTO.toDTOClass(new requestClasses.RestoreSessionRequest({ autosaveFile: "example.hict-session.json" })).toDTO(),
   { autosaveFile: "example.hict-session.json" });
+const portableSession = { format: "hict-session", snapshot: { snapshotVersion: 2 } };
+assert.deepEqual(
+  HiCTAPIRequestDTO.toDTOClass(new requestClasses.RestoreSessionRequest(portableSession)).toDTO(),
+  portableSession
+);

@@ -432,6 +432,7 @@ export interface AttachedSession {
   renderPipeline?: Record<string, unknown>;
   visualizationOptions?: Record<string, unknown>;
   tracks?: Record<string, unknown>[];
+  nameOverrideWarning?: string;
 }
 
 export type NormalizationSource = "PRIMARY" | "SECONDARY";
@@ -1302,10 +1303,10 @@ class RequestManager {
    * every resource first, so a rejected snapshot leaves the current session usable.
    */
   public async restoreSession(
-    snapshot: Record<string, unknown>
+    document: Record<string, unknown>
   ): Promise<AttachedSession> {
     // The caller reports one actionable message, so the generic request toast is off.
-    return this.sendRequest(new RestoreSessionRequest(snapshot))
+    return this.sendRequest(new RestoreSessionRequest(document))
       .then((response) => response.data as Record<string, unknown>)
       .then((json) => {
         // The restored assembly is the saved one, so it starts clean.
@@ -1352,6 +1353,8 @@ class RequestManager {
         | Record<string, unknown>
         | undefined,
       tracks: json.tracks as Record<string, unknown>[] | undefined,
+      nameOverrideWarning: typeof json.nameOverrideWarning === "string"
+        ? json.nameOverrideWarning : undefined,
     };
   }
 

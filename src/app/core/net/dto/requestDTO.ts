@@ -1379,7 +1379,7 @@ export {
 
 class RestoreSessionRequestDTO extends HiCTAPIRequestDTO<RestoreSessionRequest> {
   toDTO(): Record<string, unknown> {
-    return this.entity.snapshot;
+    return this.entity.document;
   }
 }
 

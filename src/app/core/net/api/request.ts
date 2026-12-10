@@ -178,7 +178,8 @@ export class GetSessionSnapshotRequest implements HiCTAPIRequest {
 
 export class RestoreSessionRequest implements HiCTAPIRequest {
   requestPath = "/session/restore";
-  constructor(public readonly snapshot: Record<string, unknown>) {}
+  /** Portable session envelope, autosave reference or strict resource snapshot. */
+  constructor(public readonly document: Record<string, unknown>) {}
 }
 
 export type AutosaveDelete = { map: string } | { file: string } | { all: true };

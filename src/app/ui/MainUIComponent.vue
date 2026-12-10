@@ -1972,7 +1972,7 @@ async function onSaveSession(): Promise<boolean> {
           return status ? [[source, status.mode]] : [];
         })
       )), figureSnapshots: manager.figureSnapshots.documents() };
-    const snapshot = await networkManager.requestManager.getSessionSnapshot(
+    const { nameOverrideWarning, ...snapshot } = await networkManager.requestManager.getSessionSnapshot(
       true,
       true,
       true
@@ -1990,6 +1990,7 @@ async function onSaveSession(): Promise<boolean> {
       new Blob([text], { type: "application/json" })
     );
     if (result.status === "cancelled") return false;
+    if (typeof nameOverrideWarning === "string") toast.warning(nameOverrideWarning);
     if (result.status === "download-started") {
       sessionSaveNotice.value =
         "Download started. Your edits remain open and marked as unsaved. Check that the browser finished saving the file before discarding edits.";
@@ -2244,7 +2245,9 @@ async function restoreWithMissingFiles(snapshot: Record<string, unknown>, autosa
   let candidate = snapshot;
   for (;;) {
     try {
-      return await requests.restoreSession(autosave ? { autosaveFile: autosave.file, replacements } : candidate);
+      return await requests.restoreSession(autosave
+        ? { autosaveFile: autosave.file, replacements }
+        : { format: "hict-session", snapshot: candidate });
     } catch (error) {
       const response = (error as { response?: { status?: number; data?: { missingResource?: string } } }).response;
       const missing = response?.status === 409 ? response.data?.missingResource : undefined;
@@ -2345,6 +2348,7 @@ async function restoreCompleteSession(
       "Session restored. Undo history starts from the restored assembly.",
       { duration: 6000 }
     );
+    if (restored.nameOverrideWarning) toast.warning(restored.nameOverrideWarning);
   } catch (e) {
     console.debug("Session restore failed", e);
     const failure = e as {
