@@ -1671,6 +1671,7 @@ class LinearTrackManager {
         };
       }
       const crossSpan = Math.max(1, laneInnerEnd - laneInnerStart);
+      const signalBaseline = scaleTransform.normalize(0);
       const rows =
         renderStyle === "FEATURE" ? this.rowsFor(track.bins, bpResolution) : [];
       const rowHeight = 24;
@@ -1762,14 +1763,8 @@ class LinearTrackManager {
               continue;
             }
             if (renderStyle === "SIGNAL") {
-              const normalizedValue = scaleTransform.normalize(bin.value ?? 0);
-              const baseline = scaleTransform.normalize(0);
-              const y =
-                laneInnerEnd - crossSpan * Math.max(baseline, normalizedValue);
-              const barHeight =
-                crossSpan * Math.abs(normalizedValue - baseline);
-              if (barHeight > 0)
-                ctx.fillRect(x0, y, x1 - x0, Math.max(1, barHeight));
+              this.drawSignalBar(ctx, orientation, x0, x1, laneInnerEnd, crossSpan,
+                signalBaseline, scaleTransform.normalize(bin.value ?? 0));
             } else {
               if (!this.isFeatureDensityBin(bin))
                 featureHits.push({
@@ -1808,12 +1803,8 @@ class LinearTrackManager {
               continue;
             }
             if (renderStyle === "SIGNAL") {
-              const normalizedValue = scaleTransform.normalize(bin.value ?? 0);
-              const baseline = scaleTransform.normalize(0);
-              const x = laneInnerStart + crossSpan * Math.min(baseline, normalizedValue);
-              const barWidth = crossSpan * Math.abs(normalizedValue - baseline);
-              if (barWidth > 0)
-                ctx.fillRect(x, y0, Math.max(1, barWidth), y1 - y0);
+              this.drawSignalBar(ctx, orientation, y0, y1, laneInnerEnd, crossSpan,
+                signalBaseline, scaleTransform.normalize(bin.value ?? 0));
             } else {
               if (!this.isFeatureDensityBin(bin))
                 featureHits.push({
@@ -1894,7 +1885,7 @@ class LinearTrackManager {
         signalRange.min < 0 &&
         signalRange.max > 0
       ) {
-        const zero = laneInnerEnd - crossSpan * scaleTransform.normalize(0);
+        const zero = laneInnerEnd - crossSpan * signalBaseline;
         ctx.strokeStyle = textPalette.axisStroke;
         ctx.lineWidth = 1;
         ctx.beginPath();
@@ -1902,9 +1893,8 @@ class LinearTrackManager {
           ctx.moveTo(0, zero);
           ctx.lineTo(canvas.width, zero);
         } else {
-          const lineX = laneInnerStart + crossSpan * scaleTransform.normalize(0);
-          ctx.moveTo(lineX, 0);
-          ctx.lineTo(lineX, canvas.height);
+          ctx.moveTo(zero, 0);
+          ctx.lineTo(zero, canvas.height);
         }
         ctx.stroke();
       }
@@ -2733,6 +2723,26 @@ class LinearTrackManager {
     };
   }
 
+  private drawSignalBar(
+    ctx: CanvasRenderingContext2D,
+    orientation: Orientation,
+    axisStart: number,
+    axisEnd: number,
+    laneInnerEnd: number,
+    crossSpan: number,
+    baseline: number,
+    value: number
+  ): void {
+    const length = crossSpan * Math.abs(value - baseline);
+    if (!(length > 0)) return;
+    // On both axes the smallest value is at the map-facing edge of the lane.
+    const crossStart = laneInnerEnd - crossSpan * Math.max(baseline, value);
+    const crossSize = Math.max(1, length);
+    const axisSize = axisEnd - axisStart;
+    if (orientation === "horizontal") ctx.fillRect(axisStart, crossStart, axisSize, crossSize);
+    else ctx.fillRect(crossStart, axisStart, crossSize, axisSize);
+  }
+
   private drawSignalScaleTicks(
     ctx: CanvasRenderingContext2D,
     orientation: Orientation,
@@ -2813,13 +2823,13 @@ class LinearTrackManager {
         // Fit both endpoint labels to the lane, including narrow user-resized lanes.
         const available = Math.max(1, (end - start - 4) / 2);
         ctx.textAlign = "left";
-        ctx.fillText(min, start, y + 1, available);
+        ctx.fillText(max, start, y + 1, available);
         ctx.textAlign = "right";
-        ctx.fillText(max, end, y + 1, available);
+        ctx.fillText(min, end, y + 1, available);
         if (middle !== undefined && middleText) {
-          const x = laneInnerStart + scale.normalize(middle) * span;
+          const x = laneInnerEnd - scale.normalize(middle) * span;
           const half = ctx.measureText(middleText).width / 2;
-          if (x - half - (start + minWidth) >= 14 && end - maxWidth - (x + half) >= 14) {
+          if (x - half - (start + maxWidth) >= 14 && end - minWidth - (x + half) >= 14) {
             ctx.textAlign = "center";
             ctx.fillText(middleText, x, y + 1);
           }

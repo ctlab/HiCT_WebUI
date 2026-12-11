@@ -43,4 +43,34 @@ for (const log of [false, true]) {
 const positive = probe.buildScaleTransform(0, 9, true, 10);
 assert.ok(Math.abs(positive.normalize(4) - Math.log10(5)) < 1e-12,
   "existing nonnegative log1p scaling remains unchanged");
-console.log("Signed track ranges, zero baselines, log transforms and ticks pass");
+
+function signalLane(orientation, signal, scale) {
+  const lane = Array.from({ length: 8 }, () => Array(8).fill(0));
+  const context = {
+    fillRect(x, y, width, height) {
+      for (let row = y; row < y + height; row++) {
+        for (let column = x; column < x + width; column++) lane[row][column] = 1;
+      }
+    },
+  };
+  signal.forEach((value, index) => {
+    probe.drawSignalBar(context, orientation, index, index + 1, 8, 8,
+      scale.normalize(0), scale.normalize(value));
+  });
+  return lane;
+}
+
+// A BigWig lane with 2, 0 and 4 in consecutive bins on a 0–4 scale.
+const bigWig = [2, 0, 4];
+const linear = probe.buildScaleTransform(0, 4, false, 10);
+const top = signalLane("horizontal", bigWig, linear);
+const left = signalLane("vertical", bigWig, linear);
+assert.deepEqual(left, top.map((_, column) => top.map(row => row[column])));
+assert.deepEqual(left.slice(0, 3).map(row => row[7]), [1, 0, 1],
+  "zero is at the last lane column next to the map");
+assert.deepEqual(left[0], [0, 0, 0, 0, 1, 1, 1, 1],
+  "positive signal grows away from the map by the correct amount");
+const signed = signalLane("vertical", [-2, 2], probe.buildScaleTransform(-4, 4, false, 10));
+assert.deepEqual(signed[0], [0, 0, 0, 0, 1, 1, 0, 0]);
+assert.deepEqual(signed[1], [0, 0, 1, 1, 0, 0, 0, 0]);
+console.log("Signed track ranges, map-facing BigWig baselines, log transforms and ticks pass");

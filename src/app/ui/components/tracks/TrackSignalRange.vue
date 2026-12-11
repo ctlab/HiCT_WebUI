@@ -3,7 +3,7 @@
     <span class="track-signal-name" :title="name">{{ name }}</span>
     <button type="button" class="track-signal-range" :data-track-id="trackId"
       :title="description" :aria-label="`Range for ${name}: ${summary}`"
-      @pointerdown.stop @dblclick.stop @click.stop="openRange">{{ summary }}</button>
+      @pointerdown.stop @dblclick.stop @click.stop="openRange">{{ visibleSummary }}</button>
     <span v-if="damageWarning" class="track-damage-warning" role="img"
       :aria-label="damageWarning" :title="damageWarning">
       <i class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i>
@@ -24,11 +24,16 @@ const props = defineProps<{
   placement: CSSProperties;
   damageWarning?: string;
 }>();
-const summary = computed(() => [
-  `${formatSignal(props.range.min)} – ${formatSignal(props.range.max)}`,
+const minimum = computed(() => formatSignal(props.range.min));
+const maximum = computed(() => formatSignal(props.range.max));
+const rangeDetails = computed(() => [
   props.range.logBase ? `log${props.range.logBase}` : "",
   props.range.fixed ? "fixed" : "auto",
-].filter(Boolean).join(" · "));
+].filter(Boolean));
+const summary = computed(() => [`${minimum.value} – ${maximum.value}`, ...rangeDetails.value].join(" · "));
+const visibleSummary = computed(() => props.orientation === "vertical"
+  ? [...rangeDetails.value, `${maximum.value} – ${minimum.value}`].join(" · ")
+  : summary.value);
 const description = computed(() => `Displayed range: ${formatSignal(props.range.min)} to ${formatSignal(props.range.max)} (${
   props.range.fixed ? "fixed" : "automatic, visible area"
 })`);
@@ -78,7 +83,8 @@ function openRange() {
 .track-signal-title--vertical .track-signal-range {
   white-space: normal;
   overflow-wrap: anywhere;
-  text-align: left;
+  align-self: flex-end;
+  text-align: right;
 }
 .track-signal-range:hover, .track-signal-range:focus-visible {
   border-color: var(--hict-primary, #2563eb);
