@@ -135,6 +135,8 @@
           class="form-control m-0"
           v-model="contigDraftNames[contig.contigId]"
           :aria-label="`Name of contig ${contig.contigName}`"
+          :aria-invalid="Boolean(contigRenameErrors[contig.contigId])"
+          :aria-describedby="contigRenameErrors[contig.contigId] ? `contig-rename-error-${contig.contigId}` : undefined"
           @input="markContigDirty(contig.contigId)"
           @focus="isEditingNames = true"
           @blur="isEditingNames = false"
@@ -169,6 +171,9 @@
         </button>
       </div>
       <div class="original-name">Original: {{ contig.contigOriginalName }}</div>
+      <div v-if="contigRenameErrors[contig.contigId]"
+        :id="`contig-rename-error-${contig.contigId}`" class="rename-error small text-danger" role="alert"
+      >{{ contigRenameErrors[contig.contigId] }}</div>
     </div>
     <div v-if="contigList.length > shownCount" class="show-more">
       <span class="small text-muted"
@@ -206,6 +211,8 @@
           class="form-control m-0"
           v-model="scaffoldDraftNames[scaffold.scaffoldId]"
           :aria-label="`Name of scaffold ${scaffold.scaffoldName}`"
+          :aria-invalid="Boolean(scaffoldRenameErrors[scaffold.scaffoldId])"
+          :aria-describedby="scaffoldRenameErrors[scaffold.scaffoldId] ? `scaffold-rename-error-${scaffold.scaffoldId}` : undefined"
           @input="markScaffoldDirty(scaffold.scaffoldId)"
           @focus="isEditingNames = true"
           @blur="isEditingNames = false"
@@ -242,6 +249,9 @@
       <div class="original-name">
         Original: {{ scaffold.scaffoldOriginalName }}
       </div>
+      <div v-if="scaffoldRenameErrors[scaffold.scaffoldId]"
+        :id="`scaffold-rename-error-${scaffold.scaffoldId}`" class="rename-error small text-danger" role="alert"
+      >{{ scaffoldRenameErrors[scaffold.scaffoldId] }}</div>
     </div>
     <div v-if="scaffoldList.length > shownCount" class="show-more">
       <span class="small text-muted"
@@ -275,6 +285,7 @@ import {
   type SessionSavedLocation,
 } from "@/app/stores/sessionStore";
 import { validateSessionLibraries } from "@/app/core/mapmanagers/SessionDocument";
+import { extractErrorMessage } from "@/app/core/net/api/errorMessage";
 
 const props = defineProps<{
   mapManager?: ContactMapManager;
@@ -324,6 +335,12 @@ function showMore(): void {
 }
 const contigDraftNames = ref<Record<number, string>>({});
 const scaffoldDraftNames = ref<Record<number, string>>({});
+const contigRenameErrors = ref<Record<number, string>>({});
+const scaffoldRenameErrors = ref<Record<number, string>>({});
+watch(() => props.mapManager, () => {
+  contigRenameErrors.value = {};
+  scaffoldRenameErrors.value = {};
+});
 const contigDirty = ref<Set<number>>(new Set());
 const scaffoldDirty = ref<Set<number>>(new Set());
 const isEditingNames = ref(false);
@@ -565,10 +582,12 @@ watch(
 );
 
 function markContigDirty(contigId: number): void {
+  delete contigRenameErrors.value[contigId];
   contigDirty.value.add(contigId);
 }
 
 function markScaffoldDirty(scaffoldId: number): void {
+  delete scaffoldRenameErrors.value[scaffoldId];
   scaffoldDirty.value.add(scaffoldId);
 }
 
@@ -576,6 +595,7 @@ function renameContig(contigId: number): void {
   const map = props.mapManager;
   if (!map) return;
   const newName = contigDraftNames.value[contigId] ?? "";
+  delete contigRenameErrors.value[contigId];
   map.networkManager.requestManager
     .renameContig(contigId, newName)
     .then((asm) => {
@@ -588,7 +608,9 @@ function renameContig(contigId: number): void {
       refreshAssemblyLists();
     })
     .catch((err) => {
-      toast.error(err?.message ?? "Failed to rename contig");
+      if (props.mapManager === map && contigDraftNames.value[contigId] === newName) {
+        contigRenameErrors.value[contigId] = extractErrorMessage(err, "Failed to rename contig");
+      }
     });
 }
 
@@ -596,6 +618,7 @@ function renameScaffold(scaffoldId: number): void {
   const map = props.mapManager;
   if (!map) return;
   const newName = scaffoldDraftNames.value[scaffoldId] ?? "";
+  delete scaffoldRenameErrors.value[scaffoldId];
   map.networkManager.requestManager
     .renameScaffold(scaffoldId, newName)
     .then((asm) => {
@@ -608,7 +631,9 @@ function renameScaffold(scaffoldId: number): void {
       refreshAssemblyLists();
     })
     .catch((err) => {
-      toast.error(err?.message ?? "Failed to rename scaffold");
+      if (props.mapManager === map && scaffoldDraftNames.value[scaffoldId] === newName) {
+        scaffoldRenameErrors.value[scaffoldId] = extractErrorMessage(err, "Failed to rename scaffold");
+      }
     });
 }
 
@@ -800,5 +825,11 @@ function importNames(event: Event): void {
   font-size: 12px;
   color: #6b7280;
   margin-left: 6px;
+}
+
+.rename-error {
+  margin-left: 6px;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
 }
 </style>
