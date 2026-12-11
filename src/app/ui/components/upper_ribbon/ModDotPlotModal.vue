@@ -32,7 +32,7 @@
               ({{ formatEstimateBytes(previousResult.bytes) }})
             </div>
           </div>
-          <p v-if="error" class="alert alert-danger" role="alert">
+          <p v-if="error" class="alert alert-danger analysis-error" role="alert">
             {{ error }}
           </p>
           <div
@@ -327,15 +327,16 @@
                 <div class="col-sm-9">
                   <label for="analysis-output" class="form-label"
                     >Output path</label
-                  ><input
-                    id="analysis-output"
-                    v-model.trim="outputFilename"
-                    class="form-control"
-                    required
-                    :placeholder="defaultOutputFilename"
-                  /><small class="form-text"
-                    >Relative to DATA_DIR; parent folders are created.</small
                   >
+                  <div class="input-group">
+                    <input id="analysis-output" v-model.trim="outputFilename" class="form-control"
+                      required @input="manualOutputPath = true" />
+                    <button type="button" class="btn btn-outline-secondary" :disabled="checkingOutputPath"
+                      @click="outputPickerOpen = true">
+                      Browse…
+                    </button>
+                  </div>
+                  <small class="form-text">HiCT creates new folders when it saves the result.</small>
                 </div>
                 <div class="col-sm-3 form-check align-self-end pb-2">
                   <input
@@ -510,9 +511,15 @@
       </form>
     </section>
   </Teleport>
+  <UniversalFileSelector v-if="outputPickerOpen" :network-manager="props.mapManager.networkManager"
+    :z-index="1090" title="Choose an output filename" :save-extension="outputExtension"
+    :file-name-predicate="isOutputFilename" :initial-filename="outputFilename"
+    :initial-directory="outputPickerDirectory" :draft-initial-directory="outputPickerStartsInDraft"
+    @selected="pickOutputFile" @dismissed="outputPickerOpen = false" />
 </template>
 <script setup lang="ts">
 import SequenceEstimateCallout from "./SequenceEstimateCallout.vue";
+import UniversalFileSelector from "./UniversalFileSelector.vue";
 import AdvancedSection from "@/app/ui/components/common/AdvancedSection.vue";
 import { useToolFastaLink } from "@/app/ui/useToolFastaLink";
 import { useModalFocus } from "@/app/ui/modalFocus";
@@ -522,6 +529,7 @@ import { watch, ref, computed, onBeforeUnmount } from "vue";
 import { useSequenceReadiness } from "./useSequenceReadiness";
 import SequenceGapSettings from "./SequenceGapSettings.vue";
 import { useUiSettingsStore } from "@/app/stores/uiSettingsStore";
+import { useSessionStore } from "@/app/stores/sessionStore";
 import type { ContactMapManager } from "@/app/core/mapmanagers/ContactMapManager";
 import type { RegionBounds } from "@/app/core/mapmanagers/regionSelection";
 import { hiddenRegionsWarning, hiddenSelectionWarning } from "@/app/core/mapmanagers/hiddenSelection";
@@ -689,10 +697,90 @@ const resolutionError = computed(() => {
 const uiSettings = useUiSettingsStore();
 const threads = ref(initialNumber("threads", uiSettings.modDotPlotThreads));
 const gapLength = computed(() => initialNumber("gapLengthBp", uiSettings.sequenceGapLengthBp));
-const saveReusable = ref(false),
-  overwrite = ref(false),
-  outputFilename = ref("");
-const defaultOutputFilename = `sequence-analysis/${kind}.hict.hdf5`;
+const saveReusable = ref(false);
+const overwrite = ref(false);
+const outputFilename = ref("");
+const manualOutputPath = ref(false);
+const outputPickerOpen = ref(false);
+const checkingOutputPath = ref(false);
+const outputExtension = ".hict.hdf5";
+const isOutputFilename = (name: string): boolean => name.toLowerCase().endsWith(outputExtension);
+const relativeParent = (filename: string): string => filename.replaceAll("\\", "/").split("/").slice(0, -1).join("/");
+const joinPath = (directory: string, name: string): string => directory ? `${directory}/${name}` : name;
+const sessionStore = useSessionStore();
+const fastaFolder = computed(() => relativeParent(sessionStore.linkedFastaFilename));
+const outputFolder = computed(() => joinPath(fastaFolder.value, kind));
+const outputFolderExists = ref(false);
+const requestedRegion = computed(() => scope.value === "view" ? currentView : scope.value === "selection" ? selection.value : undefined);
+
+function axisOutputName(start: number, end: number): string {
+  const scaffold = props.mapManager.scaffoldHolder.getScaffoldLocusByBp(start);
+  const holder = props.mapManager.contigDimensionHolder;
+  const contig = holder.getContigLocusByBp(start);
+  let name = "assembly";
+  if (scaffold && end <= scaffold.endBp) {
+    name = scaffold.scaffoldName;
+    start -= scaffold.startBp;
+    end -= scaffold.startBp;
+  } else if (contig && end <= start - contig.inContigBp + contig.contigLengthBp) {
+    name = contig.contigName;
+    end -= start - contig.inContigBp;
+    start = contig.inContigBp;
+  }
+  const span = end - start;
+  const [divisor, unit] = end >= 1e6 && span >= 1e5 ? [1e6, "Mb"] : end >= 1e3 && span >= 100 ? [1e3, "kb"] : [1, "bp"];
+  const first = Number(((start + 1) / divisor).toFixed(1));
+  const last = Number((end / divisor).toFixed(1));
+  return `${name.replace(/[^a-zA-Z0-9_.-]+/g, "-")}_${first}-${last}${unit}`;
+}
+
+const outputStem = computed(() => {
+  const region = requestedRegion.value;
+  if (!region) return scope.value === "selection" && fragmentedSelection.value ? "selected-regions" : "assembly";
+  const row = axisOutputName(region.rowStart, region.rowEnd);
+  if (region.rowStart === region.columnStart && region.rowEnd === region.columnEnd) return row.slice(0, 128);
+  return `${row.slice(0, 64)}_x_${axisOutputName(region.columnStart, region.columnEnd).slice(0, 64)}`;
+});
+
+const outputPickerDirectory = computed(() => {
+  if (/^(?:[/\\]|[A-Za-z]:)/.test(outputFilename.value)) return fastaFolder.value;
+  return relativeParent(outputFilename.value);
+});
+const outputPickerStartsInDraft = computed(() =>
+  outputPickerDirectory.value === outputFolder.value && !outputFolderExists.value);
+
+watch([saveReusable, manualOutputPath, outputFolder, outputStem], async ([save, manual, folder, stem], _, onCleanup) => {
+  if (!save || manual) {
+    checkingOutputPath.value = false;
+    return;
+  }
+  let current = true;
+  onCleanup(() => { current = false; });
+  outputFilename.value = joinPath(folder, stem + outputExtension);
+  outputFolderExists.value = false;
+  checkingOutputPath.value = true;
+  try {
+    const siblings = await api.listDirectory(relativeParent(folder));
+    if (!current || !siblings.some(entry => entry.path === folder && entry.type === "directory")) return;
+    const files = await api.listDirectory(folder);
+    if (!current) return;
+    outputFolderExists.value = true;
+    const occupied = new Set(files.map(entry => entry.name.toLowerCase()));
+    let filename = stem + outputExtension;
+    for (let suffix = 2; occupied.has(filename.toLowerCase()); suffix++) filename = `${stem}-${suffix}${outputExtension}`;
+    outputFilename.value = joinPath(folder, filename);
+  } catch {
+    // The server validates the chosen path again at submission.
+  } finally {
+    if (current) checkingOutputPath.value = false;
+  }
+}, { flush: "sync" });
+
+function pickOutputFile(path: string): void {
+  manualOutputPath.value = true;
+  outputFilename.value = path;
+  outputPickerOpen.value = false;
+}
 const previousDisplayMode = props.initialOptions?.displayMode;
 const mergeCompatible = ref(props.initialOptions?.mergeCompatible ?? true),
   displayMode = ref<"overlay" | "below" | "above" | "none">(
@@ -705,7 +793,7 @@ const jobOptions = computed<SequenceOverlayOptions>(() => ({
   gapLengthBp: gapLength.value,
   scope: scope.value === "assembly" ? "assembly" : "selection",
   displayMode: displayMode.value,
-  region: scope.value === "view" ? currentView : scope.value === "selection" ? selection.value : undefined,
+  region: requestedRegion.value,
   regions: scope.value === "selection" ? fragmentedSelection.value : undefined,
   resolutions: resolutions.value,
   mergeCompatible: mergeCompatible.value,
@@ -720,7 +808,7 @@ const jobOptions = computed<SequenceOverlayOptions>(() => ({
       }),
   ...(saveReusable.value
     ? {
-        outputFilename: outputFilename.value || defaultOutputFilename,
+        outputFilename: outputFilename.value,
         overwrite: overwrite.value,
       }
     : {}),
@@ -908,6 +996,7 @@ const busy = computed(
 const modal = computed(() => !continuing.value || delivered.value || busy.value);
 const generateDisabledReason = computed(() => {
   if (busy.value) return "Analysis is in progress.";
+  if (checkingOutputPath.value) return "Checking the suggested output path…";
   if (scope.value === "selection" && !selectionDimensions.value) return "Select a region on the map";
   if (unavailableReason.value) return unavailableReason.value;
   if (resolutionError.value) return resolutionError.value;
@@ -925,7 +1014,7 @@ let disposed = false,
   session: string | undefined;
 useEscDismissableDialog({
   priority: 1070,
-  isOpen: () => !linkingFasta.value && (modal.value ||
+  isOpen: () => !linkingFasta.value && !outputPickerOpen.value && (modal.value ||
     !!modalFocusElement.value?.contains(document.activeElement)),
   requestClose: () => emit("dismissed"),
 });
@@ -935,6 +1024,7 @@ function generateAnotherRegion(): void {
   error.value = "";
   delivered.value = false;
   continuing.value = true;
+  manualOutputPath.value = false;
   scope.value = "selection";
 }
 onBeforeUnmount(() => {
@@ -1069,7 +1159,7 @@ async function cancel() {
 }
 
 const modalFocusElement = ref<HTMLElement | null>(null);
-useModalFocus(modalFocusElement, () => !linkingFasta.value && modal.value);
+useModalFocus(modalFocusElement, () => !linkingFasta.value && !outputPickerOpen.value && modal.value);
 </script>
 <style scoped>
 .dotplot-result-ready {
@@ -1086,6 +1176,10 @@ useModalFocus(modalFocusElement, () => !linkingFasta.value && modal.value);
   inset: 0;
   background: #0007;
   z-index: 1065;
+}
+.analysis-error {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
 }
 .analysis-modal {
   position: fixed;

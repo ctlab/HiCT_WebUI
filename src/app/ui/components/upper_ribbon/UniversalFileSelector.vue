@@ -94,6 +94,14 @@
               >
                 Root
               </button>
+              <button v-if="props.saveExtension" type="button" class="btn btn-outline-secondary"
+                :disabled="loading" @click="addingFolder = !addingFolder">New folder</button>
+            </div>
+            <div v-if="props.saveExtension && addingFolder" class="input-group input-group-sm mb-2">
+              <label for="file-picker-new-folder" class="input-group-text">Folder name</label>
+              <input id="file-picker-new-folder" v-model.trim="newFolderName" class="form-control"
+                @keydown.enter.prevent="addSaveFolder" />
+              <button type="button" class="btn btn-outline-secondary" @click="addSaveFolder">Add folder</button>
             </div>
 
             <div class="d-flex align-items-center gap-2 mb-2">
@@ -241,6 +249,12 @@
                 No files or folders found for current filter
               </div>
             </div>
+            <div v-if="props.saveExtension" class="mt-3">
+              <label for="file-picker-save-name" class="form-label">File name</label>
+              <input id="file-picker-save-name" v-model.trim="saveFilename" class="form-control"
+                @keydown.enter.prevent="onSelectClicked" />
+              <small class="form-text">HiCT creates new folders when it saves the result.</small>
+            </div>
           </div>
           <div v-if="!props.embedded" class="modal-footer">
             <div v-if="props.multiSelect" class="me-auto small text-muted">
@@ -265,7 +279,7 @@
                 role="status"
                 aria-hidden="true"
               ></span>
-              {{ props.multiSelect ? "Add selected" : "Load" }}
+              {{ props.saveExtension ? "Use this path" : props.multiSelect ? "Add selected" : "Load" }}
             </button>
           </div>
         </div>
@@ -300,6 +314,8 @@ const props = defineProps<{
   fileType?: string;
   initialFilename?: string;
   initialDirectory?: string;
+  saveExtension?: string;
+  draftInitialDirectory?: boolean;
   note?: string;
   errorMessage?: unknown;
   zIndex?: number;
@@ -314,6 +330,10 @@ const selectedFilename = ref<string | null>(null);
 const selectedFilenames = ref<string[]>([]);
 const allEntries = ref<FileEntryResponse[]>([]);
 const currentDirectory = ref("");
+const saveFilename = ref(props.initialFilename?.split(/[/\\]/).at(-1) ?? "");
+const addingFolder = ref(false);
+const newFolderName = ref("");
+const draftFolders = new Set<string>();
 const pathInput = ref("");
 const searchTerm = ref("");
 const showAllFiles = ref(false);
@@ -337,7 +357,7 @@ function emitSelected(filename: string) {
   emit("selected", filename);
 }
 const { fileSelectorMode } = storeToRefs(uiSettingsStore);
-const selectorMode = ref<"explorer" | "tree">(fileSelectorMode.value);
+const selectorMode = ref<"explorer" | "tree">(props.saveExtension ? "tree" : fileSelectorMode.value);
 
 const modalStyle = computed<CSSProperties>(() => ({
   display: "block",
@@ -374,7 +394,7 @@ watch(selectorMode, (mode) => {
     }
     return;
   }
-  fileSelectorMode.value = mode;
+  if (!props.saveExtension) fileSelectorMode.value = mode;
   if (mode === "tree") {
     const currentPath = selectedFilename.value;
     treeSelectionKeys.value = currentPath
@@ -440,7 +460,7 @@ const selectedEntry = computed(() =>
 const selectButtonDisabled = computed(
   () =>
     loading.value ||
-    (props.multiSelect
+    (props.saveExtension ? !saveFilename.value : props.multiSelect
       ? selectedFilenames.value.length === 0
       : !selectedFilename.value || selectedEntry.value?.type === "directory")
 );
@@ -526,6 +546,10 @@ const parentDirectory = (path: string): string => {
   return chunks.join("/");
 };
 
+const joinDirectory = (directory: string, name: string): string => directory ? `${directory}/${name}` : name;
+const isPathLeaf = (name: string): boolean =>
+  !!name && !/[\\/:*?"<>|]/.test(name) && !name.endsWith(".");
+
 const parentDirectoryEntry = (): FileEntryResponse => {
   const parent = parentDirectory(currentDirectory.value);
   return {
@@ -546,13 +570,21 @@ const loadDirectory = async (directory: string): Promise<boolean> => {
   loading.value = true;
   errorMessage.value = "";
   try {
-    const entries = await props.networkManager.requestManager.listDirectory(
+    const entries = draftFolders.has(normalizedDirectory) ? [] : await props.networkManager.requestManager.listDirectory(
       normalizedDirectory
     );
     if (request !== directoryRequest) return false;
     currentDirectory.value = normalizedDirectory;
     pathInput.value = normalizedDirectory;
-    allEntries.value = entries.slice();
+    allEntries.value = [...entries];
+    for (const path of draftFolders) {
+      if (parentDirectory(path) === normalizedDirectory && !entries.some(entry => entry.path === path)) {
+        allEntries.value.push({
+          path, name: path.split("/").at(-1)!, sizeBytes: -1, modifiedAtMs: 0,
+          extension: "", type: "directory", symbolicLink: false,
+        });
+      }
+    }
     selectedFilename.value = null;
     treeSelectionKeys.value = {};
     return true;
@@ -564,6 +596,25 @@ const loadDirectory = async (directory: string): Promise<boolean> => {
   }
 };
 
+function addSaveFolder(): void {
+  if (loading.value) return;
+  const name = newFolderName.value;
+  if (!isPathLeaf(name)) {
+    errorMessage.value = "Enter a single folder name.";
+    return;
+  }
+  const path = joinDirectory(currentDirectory.value, name);
+  const existing = allEntries.value.find(entry => entry.path === path);
+  if (existing?.type === "file") {
+    errorMessage.value = "A file already uses that folder name. Choose another name.";
+    return;
+  }
+  if (!existing) draftFolders.add(path);
+  addingFolder.value = false;
+  newFolderName.value = "";
+  void loadDirectory(path);
+}
+
 const goToParentDirectory = (): void => {
   void loadDirectory(parentDirectory(currentDirectory.value));
 };
@@ -573,6 +624,10 @@ const onPathGoClicked = async (): Promise<void> => {
     return;
   }
   const requestedPath = normalizeRelativePath(pathInput.value);
+  if (props.saveExtension) {
+    void loadDirectory(requestedPath);
+    return;
+  }
   const visibleEntry = filteredEntries.value.find(
     (entry) => entry.path === requestedPath
   );
@@ -692,6 +747,15 @@ const onSelectClicked = (): void => {
   if (props.busy) {
     return;
   }
+  if (props.saveExtension) {
+    const name = saveFilename.value;
+    if (!isPathLeaf(name) || !name.toLowerCase().endsWith(props.saveExtension)) {
+      errorMessage.value = `Enter a file name ending in ${props.saveExtension}.`;
+      return;
+    }
+    emit("selected", joinDirectory(currentDirectory.value, name));
+    return;
+  }
   if (props.multiSelect) {
     const selected = selectedFilenames.value.slice();
     if (selected.length === 0) {
@@ -736,6 +800,10 @@ const onExplorerRowActivated = (path: string): void => {
     void loadDirectory(path);
     return;
   }
+  if (props.saveExtension && entry) {
+    saveFilename.value = entry.name;
+    return;
+  }
   if (props.multiSelect) {
     const selected = new Set(selectedFilenames.value);
     if (selected.has(path)) {
@@ -762,6 +830,7 @@ const onTreeNodeSelect = (event: { node?: PrimeTreeNode }): void => {
   }
   selectedFilename.value = path;
   treeSelectionKeys.value = { [fileSelectionKey(path)]: true };
+  if (props.saveExtension) saveFilename.value = path.split("/").at(-1) ?? "";
 };
 
 const onTreeNodeDoubleClick = (node: { data?: { path?: string } }): void => {
@@ -774,6 +843,10 @@ const onTreeNodeDoubleClick = (node: { data?: { path?: string } }): void => {
   );
   if (entry?.type === "directory") {
     void loadDirectory(path);
+    return;
+  }
+  if (props.saveExtension && entry) {
+    saveFilename.value = entry.name;
     return;
   }
   selectedFilename.value = path;
@@ -794,6 +867,7 @@ const onTreeNodeClick = (node: { data?: { path?: string } }): void => {
   }
   selectedFilename.value = path;
   treeSelectionKeys.value = { [fileSelectionKey(path)]: true };
+  if (props.saveExtension && entry) saveFilename.value = entry.name;
 };
 
 watch(filteredEntries, (entries) => {
@@ -849,6 +923,13 @@ onMounted(async () => {
     pickerKind.value
   );
   const directory = props.initialDirectory ?? remembered?.directory ?? "";
+  if (props.saveExtension) {
+    if (props.draftInitialDirectory && directory) draftFolders.add(normalizeRelativePath(directory));
+    let candidate = directory;
+    while (candidate && !(await loadDirectory(candidate))) candidate = parentDirectory(candidate);
+    if (!candidate) await loadDirectory("");
+    return;
+  }
   if (!(await loadDirectory(directory)) && directory) await loadDirectory("");
   if (
     remembered &&
