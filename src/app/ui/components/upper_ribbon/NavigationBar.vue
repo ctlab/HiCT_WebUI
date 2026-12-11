@@ -1090,6 +1090,13 @@
     @proceed="proceedFastaLinkWarning"
     @choose-another="chooseAnotherFasta"
   />
+  <AGPExportModal
+    v-if="assemblyAgpExportOpen && props.mapManager"
+    :busy="assemblyExportBusy"
+    @dismissed="assemblyAgpExportOpen = false"
+    @agp="exportAgpFromDialog"
+    @fasta="exportAssemblyFile('fasta', true, assemblyAgpVersion)"
+  />
   <div
     v-if="juiceboxFastaPromptOpen"
     class="settings-backdrop"
@@ -1656,6 +1663,7 @@ import { captureMapDiagnostics } from "@/app/core/mapmanagers/MapDiagnostics";
 import { defaultSequenceResolutions } from "@/app/core/sequence/generationDefaults";
 /* global __HICT_WEBUI_BUILD_VERSION__, __HICT_WEBUI_BUILD_COMMIT__ */
 import BackgroundJobsPanel from "./BackgroundJobsPanel.vue";
+import AGPExportModal from "./AGPExportModal.vue";
 import type { JobOpenRequest } from "@/app/stores/backgroundJobsUiStore";
 import { reportFailure } from "@/app/ui/reportFailure";
 import {
@@ -3064,27 +3072,31 @@ function onAGPFileSelected() {
 }
 
 const assemblyExportBusy = ref(false);
-async function exportAssemblyFile(kind: "fasta" | "agp") {
+const assemblyAgpExportOpen = ref(false);
+type AssemblyRevision = typeof props.networkManager.requestManager.history.applied;
+const assemblyAgpVersion = ref<AssemblyRevision>(null);
+async function exportAssemblyFile(kind: "fasta" | "agp", useRenamedContigs = false, captured?: AssemblyRevision) {
   if (!props.mapManager || assemblyExportBusy.value) return;
   const api = props.networkManager.requestManager;
   if (kind === "fasta" && !api.hasLinkedFasta) {
     await offerFastaLink(
       props.mapManager,
-      () => void exportAssemblyFile("fasta")
+      () => void exportAssemblyFile("fasta", useRenamedContigs, captured)
     );
     return;
   }
-  const version = api.history.applied ? { ...api.history.applied } : null;
+  const version = captured === undefined ? (api.history.applied ? { ...api.history.applied } : null) : captured;
   assemblyExportBusy.value = true;
   try {
-    const destination = await prepareFileSave(`assembly.${kind}`, kind);
+    const basename = useRenamedContigs ? "assembly-components" : "assembly";
+    const destination = await prepareFileSave(`${basename}.${kind}`, kind);
     if (!destination) return;
     await writeCoordinateFile(
       destination,
       api,
       kind === "fasta"
-        ? new GetFastaForAssemblyRequest()
-        : new GetAGPForAssemblyRequest(),
+        ? new GetFastaForAssemblyRequest({ useRenamedContigs: useRenamedContigs || undefined })
+        : new GetAGPForAssemblyRequest({ useRenamedContigs: useRenamedContigs || undefined }),
       version,
       kind === "fasta" ? "Assembly FASTA" : "Assembly AGP"
     );
@@ -3098,7 +3110,14 @@ function onAssemblyFASTARequest() {
   void exportAssemblyFile("fasta");
 }
 function onAssemblyAGPRequest() {
-  void exportAssemblyFile("agp");
+  if (assemblyExportBusy.value) return;
+  const version = props.networkManager.requestManager.history.applied;
+  assemblyAgpVersion.value = version ? { ...version } : null;
+  assemblyAgpExportOpen.value = true;
+}
+function exportAgpFromDialog(renamed: boolean) {
+  if (!renamed) assemblyAgpExportOpen.value = false;
+  void exportAssemblyFile("agp", renamed, assemblyAgpVersion.value);
 }
 function onSelectionFASTARequest() {
   void props.mapManager?.eventManager.onExportFASTAForSelectionClicked();

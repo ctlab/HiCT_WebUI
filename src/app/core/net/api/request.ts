@@ -438,12 +438,15 @@ class GetFastaForAssemblyRequest implements HiCTAPIRequest {
   public constructor(
     public readonly options: {
       readonly source?: "PRIMARY" | "SECONDARY";
+      readonly useRenamedContigs?: boolean;
     } = {}
   ) {}
 }
 
 class GetAGPForAssemblyRequest implements HiCTAPIRequest {
   requestPath = "/get_agp_for_assembly";
+
+  public constructor(public readonly options: { readonly useRenamedContigs?: boolean } = {}) {}
 }
 
 class GroupContigsIntoScaffoldRequest implements HiCTAPIRequest {

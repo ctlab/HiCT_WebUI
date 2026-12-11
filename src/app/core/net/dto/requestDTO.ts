@@ -1297,12 +1297,13 @@ class GetFastaForAssemblyRequestDTO extends HiCTAPIRequestDTO<GetFastaForAssembl
     return {
       source: this.entity.options.source,
       preserveImportedGaps: true,
+      useRenamedContigs: this.entity.options.useRenamedContigs,
     };
   }
 }
 class GetAGPForAssemblyRequestDTO extends HiCTAPIRequestDTO<GetAGPForAssemblyRequest> {
   toDTO(): Record<string, unknown> {
-    return { preserveImportedGaps: true };
+    return { preserveImportedGaps: true, useRenamedContigs: this.entity.options.useRenamedContigs };
   }
 }
 

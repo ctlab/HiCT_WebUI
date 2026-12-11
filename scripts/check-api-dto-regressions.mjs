@@ -464,6 +464,19 @@ const { HiCTAPIRequestDTO } = loadTypeScript(
 const requestClasses = loadTypeScript(
   resolve(projectRoot, "src/app/core/net/api/request.ts")
 );
+for (const ExportRequest of [
+  requestClasses.GetAGPForAssemblyRequest,
+  requestClasses.GetFastaForAssemblyRequest,
+]) {
+  const payload = (options) => JSON.parse(JSON.stringify(
+    HiCTAPIRequestDTO.toDTOClass(new ExportRequest(options)).toDTO()
+  ));
+  assert.deepEqual(payload(), { preserveImportedGaps: true });
+  assert.deepEqual(payload({ useRenamedContigs: true }), {
+    preserveImportedGaps: true,
+    useRenamedContigs: true,
+  });
+}
 const diagonalMask = { enabled: true, distanceBp: 150_000 };
 const visualization = new VisualizationOptionsDTO({
   colormap: { ...endpointPayload, colormapType: "SimpleLinearGradient" },
